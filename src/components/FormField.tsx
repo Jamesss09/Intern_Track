@@ -6,6 +6,7 @@ import {
   Text,
   TextInput,
   View,
+  type TextInputInstance,
   type TextInputProps,
 } from 'react-native';
 import { Controller, type Control, type FieldPath, type FieldValues } from 'react-hook-form';
@@ -32,7 +33,7 @@ interface FormFieldProps extends TextInputProps {
  * a failed submit does nothing, and the user gets an error message for a field
  * they cannot see.
  */
-export const FormField = forwardRef<TextInput, FormFieldProps>(function FormField(
+export const FormField = forwardRef<TextInputInstance, FormFieldProps>(function FormField(
   { label, error, hint, icon, style, secureTextEntry, ...inputProps },
   ref,
 ) {

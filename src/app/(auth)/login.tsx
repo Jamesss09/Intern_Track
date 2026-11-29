@@ -120,7 +120,9 @@ export default function LoginScreen() {
             autoComplete="current-password"
             textContentType="password"
             returnKeyType="go"
-            onSubmitEditing={onSubmit}
+            onSubmitEditing={() => {
+              void onSubmit();
+            }}
           />
 
           {/* One alert, one error channel: the live text is still the context

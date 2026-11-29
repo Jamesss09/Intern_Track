@@ -8,10 +8,10 @@
  *
  * `react-test-renderer` is deliberately absent. It is only needed to *render*
  * a component, and nothing here does — see `Roadmap` -> "Phase 2 — Pure
- * Utilities". The pinned React 19.2.3 has no matching published
+ * Utilities". The pinned React 19.3 has no matching published
  * `react-test-renderer` at the version npm resolves by default, so pulling it in
  * for zero current benefit would mean either a peer-dependency override or a
- * version skew between React and its renderer. Add it with the component tests
+ * version skew between React 19.3 and its renderer. Add it with the component tests
  * that actually need it.
  *
  * `testEnvironment: 'node'` because every test target is a pure function in

@@ -444,9 +444,10 @@ export const savePdf = async (base64: string, desiredName: string): Promise<Save
     throw new Error('There is no PDF to save. Press Create PDF again, then Save.');
   }
 
-  // Synchronous by design: the native `write` takes the decoded bytes and hands
-  // them to an `outputStream`, which for a SAF destination is the provider's own.
-  const write = (destination: File): void => destination.write(base64, { encoding: 'base64' });
+  // SDK 58 makes `File.write` asynchronous. Await it so success is reported only
+  // after the native output stream has finished writing the PDF bytes.
+  const write = (destination: File): Promise<void> =>
+    destination.write(base64, { encoding: 'base64' });
 
   if (Platform.OS === 'android') {
     let picked: Directory | null;
@@ -463,7 +464,7 @@ export const savePdf = async (base64: string, desiredName: string): Promise<Save
     // cache UUID and the student would be left with a random filename.
     const destination = picked.createFile(name, PDF_MIME);
     try {
-      write(destination);
+      await write(destination);
     } catch (error) {
       // Don't leave a zero-byte PDF sitting in the student's folder.
       try {
@@ -487,7 +488,7 @@ export const savePdf = async (base64: string, desiredName: string): Promise<Save
   // Truncated rather than appended: re-saving the same month must replace the
   // old file, not append a second PDF onto the end of the first.
   destination.create({ intermediates: true, overwrite: true });
-  write(destination);
+  await write(destination);
 
   return {
     status: 'saved',

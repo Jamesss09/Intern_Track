@@ -125,7 +125,7 @@ export default function TabsLayout() {
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons
               name={focused ? 'home' : 'home-outline'}
-              color={color}
+              color={typeof color === 'number' ? c.textMuted : (color ?? c.textMuted)}
               size={size}
             />
           ),
@@ -142,7 +142,7 @@ export default function TabsLayout() {
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons
               name={focused ? 'list' : 'list-outline'}
-              color={color}
+              color={typeof color === 'number' ? c.textMuted : (color ?? c.textMuted)}
               size={size}
             />
           ),
@@ -157,7 +157,7 @@ export default function TabsLayout() {
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons
               name={focused ? 'stats-chart' : 'stats-chart-outline'}
-              color={color}
+              color={typeof color === 'number' ? c.textMuted : (color ?? c.textMuted)}
               size={size}
             />
           ),
@@ -172,7 +172,7 @@ export default function TabsLayout() {
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons
               name={focused ? 'person' : 'person-outline'}
-              color={color}
+              color={typeof color === 'number' ? c.textMuted : (color ?? c.textMuted)}
               size={size}
             />
           ),
@@ -188,7 +188,7 @@ export default function TabsLayout() {
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons
               name={focused ? 'settings' : 'settings-outline'}
-              color={color}
+              color={typeof color === 'number' ? c.textMuted : (color ?? c.textMuted)}
               size={size}
             />
           ),
