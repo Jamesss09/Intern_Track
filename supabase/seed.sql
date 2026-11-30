@@ -1,0 +1,1 @@
+-- Intentionally empty. Tests create transaction-scoped users and records.
