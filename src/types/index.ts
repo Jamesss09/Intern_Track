@@ -6,8 +6,23 @@
  * `Project Structure` -> `types/` for the rationale.
  */
 
-/** A registered student. Lives only on the device that created the account. */
-export interface User {
+export type LocalSyncStatus = 'local' | 'pending' | 'synced' | 'conflict' | 'error';
+export type SyncEntity = 'profile' | 'internship' | 'time_record' | 'avatar';
+export type SyncOperation = 'upsert' | 'delete';
+export type SyncConflictResolution = 'keep_local' | 'keep_remote';
+
+interface LocalSyncMetadata {
+  /** Server-owned row version. Zero means this row has never reached Supabase. */
+  cloud_version: number;
+  server_updated_at: string | null;
+  /** ISO-8601 UTC timestamp for the latest device-side mutation. */
+  local_updated_at: string;
+  sync_status: LocalSyncStatus;
+  sync_error: string | null;
+}
+
+/** A registered student cached locally for offline use. */
+export interface User extends LocalSyncMetadata {
   id: number;
   full_name: string;
   /** Unique and case-insensitive (`COLLATE NOCASE` on the column). */
@@ -39,10 +54,12 @@ export interface User {
   /** `datetime('now')`, UTC. */
   created_at: string;
   updated_at: string | null;
+  /** Supabase Auth/profile UUID. Null until local-account ownership is proven. */
+  auth_user_id: string | null;
 }
 
 /** An OJT placement. A user has one *active* internship at a time. */
-export interface Internship {
+export interface Internship extends LocalSyncMetadata {
   id: number;
   user_id: number;
   company_name: string;
@@ -56,10 +73,13 @@ export interface Internship {
   /** 1 = current placement, 0 = archived. */
   is_active: 0 | 1;
   created_at: string;
+  /** Client-created UUID used as `public.internships.id` in Supabase. */
+  remote_id: string;
+  deleted_at: string | null;
 }
 
 /** One worked day. */
-export interface TimeRecord {
+export interface TimeRecord extends LocalSyncMetadata {
   id: number;
   internship_id: number;
   /** ISO date `YYYY-MM-DD`. Sorts chronologically as a string. */
@@ -96,6 +116,9 @@ export interface TimeRecord {
   total_hours: number;
   notes: string | null;
   created_at: string;
+  /** Client-created UUID used as `public.time_records.id` in Supabase. */
+  remote_id: string;
+  deleted_at: string | null;
 }
 
 /** Fields required to create a user. */
@@ -188,4 +211,47 @@ export interface LoginAttemptState {
    * `utils/rateLimiter` -> `secondsUntil`.
    */
   locked_until: string | null;
+}
+
+/** One coalesced offline mutation waiting to be sent to Supabase. */
+export interface SyncQueueItem {
+  id: number;
+  user_id: number;
+  entity_type: SyncEntity;
+  entity_local_id: number;
+  entity_remote_id: string | null;
+  operation: SyncOperation;
+  expected_version: number;
+  attempt_count: number;
+  next_attempt_at: string | null;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Independent pull cursor and health state for one user's cloud entity stream. */
+export interface SyncState {
+  user_id: number;
+  entity_type: SyncEntity;
+  pull_cursor_updated_at: string | null;
+  pull_cursor_id: string | null;
+  last_started_at: string | null;
+  last_completed_at: string | null;
+  last_error: string | null;
+  consecutive_failures: number;
+}
+
+/** Durable copy of both row versions when automatic conflict resolution is unsafe. */
+export interface SyncConflict {
+  id: number;
+  user_id: number;
+  entity_type: SyncEntity;
+  entity_local_id: number;
+  entity_remote_id: string | null;
+  local_payload: string;
+  remote_payload: string;
+  remote_version: number;
+  detected_at: string;
+  resolved_at: string | null;
+  resolution: SyncConflictResolution | null;
 }

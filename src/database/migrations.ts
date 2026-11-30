@@ -5,9 +5,9 @@
  *  - Never edit a migration that has shipped. Add a new one with the next version.
  *  - `PRAGMA user_version` is SQLite's built-in schema-version slot, so no
  *    migrations table is needed.
- *  - Each migration runs inside an exclusive transaction, so a failure part-way
- *    leaves the version number unchanged and is retried on next launch rather
- *    than half-applied.
+ *  - Each migration runs inside a transaction before the database handle is
+ *    exposed, so a failure part-way leaves the version number unchanged and is
+ *    retried on next launch rather than half-applied.
  */
 
 export interface Migration {
@@ -167,6 +167,256 @@ export const MIGRATIONS: Migration[] = [
     version: 5,
     up: `
       ALTER TABLE users ADD COLUMN avatar_path TEXT;
+    `,
+  },
+
+  // v6 prepares the existing local-first schema for Supabase synchronization
+  // without replacing its integer primary keys. Screens and services continue
+  // to address rows exactly as before, while `remote_id` is the UUID used by
+  // Postgres. Existing internships and records receive UUIDs atomically inside
+  // this migration; users cannot receive an Auth UUID until they prove ownership
+  // by signing in, so `auth_user_id` deliberately starts null.
+  //
+  // `sync_status = 'local'` means "durable on this device, not linked to cloud"
+  // rather than "failed". Phase 5 links the profile and queues these rows after
+  // Supabase authentication. Tombstones are added now so a later offline delete
+  // can reach every other device instead of disappearing locally.
+  {
+    version: 6,
+    up: `
+      ALTER TABLE users ADD COLUMN auth_user_id TEXT;
+      ALTER TABLE users ADD COLUMN cloud_version INTEGER NOT NULL DEFAULT 0
+        CHECK (cloud_version >= 0);
+      ALTER TABLE users ADD COLUMN server_updated_at TEXT;
+      ALTER TABLE users ADD COLUMN local_updated_at TEXT;
+      ALTER TABLE users ADD COLUMN sync_status TEXT NOT NULL DEFAULT 'local'
+        CHECK (sync_status IN ('local', 'pending', 'synced', 'conflict', 'error'));
+      ALTER TABLE users ADD COLUMN sync_error TEXT;
+
+      CREATE UNIQUE INDEX idx_users_auth_user
+        ON users(auth_user_id)
+        WHERE auth_user_id IS NOT NULL;
+
+      UPDATE users
+         SET local_updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
+
+      ALTER TABLE internships ADD COLUMN remote_id TEXT;
+      ALTER TABLE internships ADD COLUMN cloud_version INTEGER NOT NULL DEFAULT 0
+        CHECK (cloud_version >= 0);
+      ALTER TABLE internships ADD COLUMN server_updated_at TEXT;
+      ALTER TABLE internships ADD COLUMN local_updated_at TEXT;
+      ALTER TABLE internships ADD COLUMN deleted_at TEXT;
+      ALTER TABLE internships ADD COLUMN sync_status TEXT NOT NULL DEFAULT 'local'
+        CHECK (sync_status IN ('local', 'pending', 'synced', 'conflict', 'error'));
+      ALTER TABLE internships ADD COLUMN sync_error TEXT;
+
+      UPDATE internships
+         SET remote_id =
+               lower(hex(randomblob(4))) || '-' ||
+               lower(hex(randomblob(2))) || '-4' ||
+               substr(lower(hex(randomblob(2))), 2, 3) || '-' ||
+               substr('89ab', (random() & 3) + 1, 1) ||
+               substr(lower(hex(randomblob(2))), 2, 3) || '-' ||
+               lower(hex(randomblob(6))),
+             local_updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
+
+      CREATE UNIQUE INDEX idx_internships_remote_id
+        ON internships(remote_id)
+        WHERE remote_id IS NOT NULL;
+      CREATE INDEX idx_internships_sync
+        ON internships(user_id, sync_status, local_updated_at);
+      CREATE INDEX idx_internships_server_cursor
+        ON internships(user_id, server_updated_at, remote_id);
+
+      ALTER TABLE time_records ADD COLUMN remote_id TEXT;
+      ALTER TABLE time_records ADD COLUMN cloud_version INTEGER NOT NULL DEFAULT 0
+        CHECK (cloud_version >= 0);
+      ALTER TABLE time_records ADD COLUMN server_updated_at TEXT;
+      ALTER TABLE time_records ADD COLUMN local_updated_at TEXT;
+      ALTER TABLE time_records ADD COLUMN deleted_at TEXT;
+      ALTER TABLE time_records ADD COLUMN sync_status TEXT NOT NULL DEFAULT 'local'
+        CHECK (sync_status IN ('local', 'pending', 'synced', 'conflict', 'error'));
+      ALTER TABLE time_records ADD COLUMN sync_error TEXT;
+
+      UPDATE time_records
+         SET remote_id =
+               lower(hex(randomblob(4))) || '-' ||
+               lower(hex(randomblob(2))) || '-4' ||
+               substr(lower(hex(randomblob(2))), 2, 3) || '-' ||
+               substr('89ab', (random() & 3) + 1, 1) ||
+               substr(lower(hex(randomblob(2))), 2, 3) || '-' ||
+               lower(hex(randomblob(6))),
+             local_updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now');
+
+      CREATE UNIQUE INDEX idx_time_records_remote_id
+        ON time_records(remote_id)
+        WHERE remote_id IS NOT NULL;
+      CREATE INDEX idx_time_records_sync
+        ON time_records(internship_id, sync_status, local_updated_at);
+      CREATE INDEX idx_time_records_server_cursor
+        ON time_records(internship_id, server_updated_at, remote_id);
+
+      DROP INDEX idx_time_records_no_duplicate;
+      CREATE UNIQUE INDEX idx_time_records_no_duplicate
+        ON time_records(internship_id, date, time_in)
+        WHERE deleted_at IS NULL;
+
+      -- Existing insert statements do not know about cloud UUIDs yet. These
+      -- triggers make the migration backwards-compatible and guarantee every
+      -- future internship and record receives one before it can be synchronized.
+      CREATE TRIGGER internships_assign_sync_metadata
+      AFTER INSERT ON internships
+      WHEN NEW.remote_id IS NULL OR NEW.local_updated_at IS NULL
+      BEGIN
+        UPDATE internships
+           SET remote_id = COALESCE(
+                 NEW.remote_id,
+                 lower(hex(randomblob(4))) || '-' ||
+                 lower(hex(randomblob(2))) || '-4' ||
+                 substr(lower(hex(randomblob(2))), 2, 3) || '-' ||
+                 substr('89ab', (random() & 3) + 1, 1) ||
+                 substr(lower(hex(randomblob(2))), 2, 3) || '-' ||
+                 lower(hex(randomblob(6)))
+               ),
+               local_updated_at = COALESCE(
+                 NEW.local_updated_at,
+                 strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+               )
+         WHERE id = NEW.id;
+      END;
+
+      CREATE TRIGGER time_records_assign_sync_metadata
+      AFTER INSERT ON time_records
+      WHEN NEW.remote_id IS NULL OR NEW.local_updated_at IS NULL
+      BEGIN
+        UPDATE time_records
+           SET remote_id = COALESCE(
+                 NEW.remote_id,
+                 lower(hex(randomblob(4))) || '-' ||
+                 lower(hex(randomblob(2))) || '-4' ||
+                 substr(lower(hex(randomblob(2))), 2, 3) || '-' ||
+                 substr('89ab', (random() & 3) + 1, 1) ||
+                 substr(lower(hex(randomblob(2))), 2, 3) || '-' ||
+                 lower(hex(randomblob(6)))
+               ),
+               local_updated_at = COALESCE(
+                 NEW.local_updated_at,
+                 strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+               )
+         WHERE id = NEW.id;
+      END;
+
+      CREATE TRIGGER internships_remote_id_immutable
+      BEFORE UPDATE OF remote_id ON internships
+      WHEN OLD.remote_id IS NOT NULL AND NEW.remote_id IS NOT OLD.remote_id
+      BEGIN
+        SELECT RAISE(ABORT, 'An internship remote ID cannot be changed');
+      END;
+
+      CREATE TRIGGER time_records_remote_id_immutable
+      BEFORE UPDATE OF remote_id ON time_records
+      WHEN OLD.remote_id IS NOT NULL AND NEW.remote_id IS NOT OLD.remote_id
+      BEGIN
+        SELECT RAISE(ABORT, 'A time record remote ID cannot be changed');
+      END;
+
+      CREATE TRIGGER users_auth_user_id_immutable
+      BEFORE UPDATE OF auth_user_id ON users
+      WHEN OLD.auth_user_id IS NOT NULL AND NEW.auth_user_id IS NOT OLD.auth_user_id
+      BEGIN
+        SELECT RAISE(ABORT, 'A local profile cannot be linked to another Auth user');
+      END;
+
+      CREATE TRIGGER internships_owner_immutable
+      BEFORE UPDATE OF user_id ON internships
+      WHEN NEW.user_id IS NOT OLD.user_id
+      BEGIN
+        SELECT RAISE(ABORT, 'An internship cannot be moved to another local profile');
+      END;
+
+      CREATE TRIGGER time_records_parent_immutable
+      BEFORE UPDATE OF internship_id ON time_records
+      WHEN NEW.internship_id IS NOT OLD.internship_id
+      BEGIN
+        SELECT RAISE(ABORT, 'A time record cannot be moved to another internship');
+      END;
+
+      CREATE TRIGGER users_set_local_updated_at
+      AFTER INSERT ON users
+      WHEN NEW.local_updated_at IS NULL
+      BEGIN
+        UPDATE users
+           SET local_updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+         WHERE id = NEW.id;
+      END;
+
+      CREATE TABLE sync_queue (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id          INTEGER NOT NULL,
+        entity_type      TEXT NOT NULL
+          CHECK (entity_type IN ('profile', 'internship', 'time_record', 'avatar')),
+        entity_local_id  INTEGER NOT NULL,
+        entity_remote_id TEXT,
+        operation        TEXT NOT NULL DEFAULT 'upsert'
+          CHECK (operation IN ('upsert', 'delete')),
+        expected_version INTEGER NOT NULL DEFAULT 0
+          CHECK (expected_version >= 0),
+        attempt_count    INTEGER NOT NULL DEFAULT 0
+          CHECK (attempt_count >= 0),
+        next_attempt_at  TEXT,
+        last_error       TEXT,
+        created_at       TEXT NOT NULL
+          DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        updated_at       TEXT NOT NULL
+          DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+        UNIQUE (user_id, entity_type, entity_local_id)
+      );
+
+      CREATE INDEX idx_sync_queue_ready
+        ON sync_queue(user_id, next_attempt_at, id);
+
+      CREATE TABLE sync_state (
+        user_id                INTEGER NOT NULL,
+        entity_type           TEXT NOT NULL
+          CHECK (entity_type IN ('profile', 'internship', 'time_record', 'avatar')),
+        pull_cursor_updated_at TEXT,
+        pull_cursor_id         TEXT,
+        last_started_at        TEXT,
+        last_completed_at      TEXT,
+        last_error             TEXT,
+        consecutive_failures   INTEGER NOT NULL DEFAULT 0
+          CHECK (consecutive_failures >= 0),
+
+        PRIMARY KEY (user_id, entity_type),
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+
+      CREATE TABLE sync_conflicts (
+        id               INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id          INTEGER NOT NULL,
+        entity_type      TEXT NOT NULL
+          CHECK (entity_type IN ('profile', 'internship', 'time_record', 'avatar')),
+        entity_local_id  INTEGER NOT NULL,
+        entity_remote_id TEXT,
+        local_payload    TEXT NOT NULL,
+        remote_payload   TEXT NOT NULL,
+        remote_version   INTEGER NOT NULL CHECK (remote_version >= 0),
+        detected_at      TEXT NOT NULL
+          DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        resolved_at      TEXT,
+        resolution       TEXT
+          CHECK (resolution IS NULL OR resolution IN ('keep_local', 'keep_remote')),
+
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+
+      CREATE UNIQUE INDEX idx_sync_conflicts_open
+        ON sync_conflicts(user_id, entity_type, entity_local_id)
+        WHERE resolved_at IS NULL;
+      CREATE INDEX idx_sync_conflicts_user
+        ON sync_conflicts(user_id, resolved_at, detected_at DESC);
     `,
   },
 ];

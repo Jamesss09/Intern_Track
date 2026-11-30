@@ -21,6 +21,12 @@ const user: User = {
   avatar_path: null,
   created_at: '',
   updated_at: null,
+  auth_user_id: null,
+  cloud_version: 0,
+  server_updated_at: null,
+  local_updated_at: '',
+  sync_status: 'local',
+  sync_error: null,
 };
 
 const internship: Internship = {
@@ -33,6 +39,13 @@ const internship: Internship = {
   end_date: '2026-11-30',
   is_active: 1,
   created_at: '',
+  remote_id: '33333333-3333-4333-8333-333333333333',
+  cloud_version: 0,
+  server_updated_at: null,
+  local_updated_at: '',
+  deleted_at: null,
+  sync_status: 'local',
+  sync_error: null,
 };
 
 const record: TimeRecord = {
@@ -50,6 +63,13 @@ const record: TimeRecord = {
   total_hours: 8,
   notes: 'Configured office workstations.',
   created_at: '',
+  remote_id: '55555555-5555-4555-8555-555555555555',
+  cloud_version: 0,
+  server_updated_at: null,
+  local_updated_at: '',
+  deleted_at: null,
+  sync_status: 'local',
+  sync_error: null,
 };
 
 const template = new Uint8Array(

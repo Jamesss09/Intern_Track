@@ -6,7 +6,7 @@
  */
 
 import type { Internship, NewInternship } from '@/types';
-import { getDatabase } from '@/database/database';
+import { getDatabase, withDatabaseTransaction } from '@/database/database';
 import * as queries from '@/database/queries';
 import { round2 } from '@/utils/timeCalculator';
 
@@ -20,8 +20,6 @@ export interface CreateInternshipInput {
 }
 
 export const createInternship = async (input: CreateInternshipInput): Promise<number> => {
-  const db = await getDatabase();
-
   if (!(input.required_hours > 0)) {
     throw new Error('Required hours must be greater than zero.');
   }
@@ -38,16 +36,10 @@ export const createInternship = async (input: CreateInternshipInput): Promise<nu
     end_date: input.end_date || null,
   };
 
-  // `withExclusiveTransactionAsync` takes a `Promise<void>` callback, so the new
-  // id is captured in a closure rather than returned from the transaction.
-  let newId = 0;
-
-  await db.withExclusiveTransactionAsync(async (txn) => {
-    await queries.archiveOtherInternships(txn, input.user_id);
-    newId = await queries.insertInternship(txn, row);
+  return withDatabaseTransaction(async (db) => {
+    await queries.archiveOtherInternships(db, input.user_id);
+    return queries.insertInternship(db, row);
   });
-
-  return newId;
 };
 
 export const getActiveInternship = async (userId: number): Promise<Internship | null> => {

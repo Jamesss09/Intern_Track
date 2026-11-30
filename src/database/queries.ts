@@ -13,6 +13,12 @@ import type {
   NewInternship,
   NewTimeRecord,
   NewUser,
+  SyncConflict,
+  SyncConflictResolution,
+  SyncEntity,
+  SyncOperation,
+  SyncQueueItem,
+  SyncState,
   TimeRecord,
   TimeRecordFilter,
   User,
@@ -442,4 +448,267 @@ export const getMonthTotals = (db: SQLiteDatabase, internshipId: number, fromIso
         AND date >= ?
         AND date <= ?`,
     [internshipId, fromIso, toIso],
+  );
+
+// ── offline synchronization storage ──────────────────────────────────────
+
+interface EnqueueSyncMutationInput {
+  userId: number;
+  entityType: SyncEntity;
+  entityLocalId: number;
+  entityRemoteId: string | null;
+  operation?: SyncOperation;
+  expectedVersion?: number;
+}
+
+/**
+ * Adds one mutation to the durable outbox, coalescing repeated edits to a row.
+ *
+ * Payloads are intentionally not copied into the queue. The sync worker reads
+ * the latest local row immediately before upload, so five offline edits produce
+ * one upload and stale profile or attendance data is never sent first.
+ */
+export const enqueueSyncMutation = (
+  db: SQLiteDatabase,
+  input: EnqueueSyncMutationInput,
+) =>
+  db.runAsync(
+    `INSERT INTO sync_queue (
+       user_id, entity_type, entity_local_id, entity_remote_id,
+       operation, expected_version
+     )
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(user_id, entity_type, entity_local_id) DO UPDATE SET
+       entity_remote_id = excluded.entity_remote_id,
+       operation = excluded.operation,
+       expected_version = excluded.expected_version,
+       attempt_count = 0,
+       next_attempt_at = NULL,
+       last_error = NULL,
+       updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+    input.userId,
+    input.entityType,
+    input.entityLocalId,
+    input.entityRemoteId,
+    input.operation ?? 'upsert',
+    input.expectedVersion ?? 0,
+  );
+
+/**
+ * Returns retryable work in referential order. Deletes reverse that order so a
+ * child tombstone reaches the cloud before its parent internship tombstone.
+ */
+export const listReadySyncMutations = (
+  db: SQLiteDatabase,
+  userId: number,
+  now: string,
+  limit = 50,
+) =>
+  db.getAllAsync<SyncQueueItem>(
+    `SELECT *
+       FROM sync_queue
+      WHERE user_id = ?
+        AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
+      ORDER BY
+        CASE
+          WHEN operation = 'delete' THEN
+            CASE entity_type
+              WHEN 'avatar' THEN 0
+              WHEN 'time_record' THEN 1
+              WHEN 'internship' THEN 2
+              WHEN 'profile' THEN 3
+            END
+          ELSE
+            CASE entity_type
+              WHEN 'profile' THEN 0
+              WHEN 'internship' THEN 1
+              WHEN 'time_record' THEN 2
+              WHEN 'avatar' THEN 3
+            END
+        END,
+        id
+      LIMIT ?`,
+    userId,
+    now,
+    limit,
+  );
+
+export const completeSyncMutation = (db: SQLiteDatabase, id: number, userId: number) =>
+  db.runAsync('DELETE FROM sync_queue WHERE id = ? AND user_id = ?', id, userId);
+
+export const failSyncMutation = (
+  db: SQLiteDatabase,
+  id: number,
+  userId: number,
+  error: string,
+  nextAttemptAt: string,
+) =>
+  db.runAsync(
+    `UPDATE sync_queue
+        SET attempt_count = attempt_count + 1,
+            next_attempt_at = ?,
+            last_error = substr(?, 1, 500),
+            updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      WHERE id = ? AND user_id = ?`,
+    nextAttemptAt,
+    error,
+    id,
+    userId,
+  );
+
+export const countPendingSyncMutations = async (
+  db: SQLiteDatabase,
+  userId: number,
+): Promise<number> =>
+  (
+    await db.getFirstAsync<{ count: number }>(
+      'SELECT COUNT(*) AS count FROM sync_queue WHERE user_id = ?',
+      [userId],
+    )
+  )?.count ?? 0;
+
+export const getSyncState = (
+  db: SQLiteDatabase,
+  userId: number,
+  entityType: SyncEntity,
+) =>
+  db.getFirstAsync<SyncState>(
+    'SELECT * FROM sync_state WHERE user_id = ? AND entity_type = ?',
+    userId,
+    entityType,
+  );
+
+export const markSyncStarted = (
+  db: SQLiteDatabase,
+  userId: number,
+  entityType: SyncEntity,
+  startedAt: string,
+) =>
+  db.runAsync(
+    `INSERT INTO sync_state (user_id, entity_type, last_started_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT(user_id, entity_type) DO UPDATE SET
+       last_started_at = excluded.last_started_at`,
+    userId,
+    entityType,
+    startedAt,
+  );
+
+export const completeSyncPull = (
+  db: SQLiteDatabase,
+  userId: number,
+  entityType: SyncEntity,
+  cursorUpdatedAt: string | null,
+  cursorId: string | null,
+  completedAt: string,
+) =>
+  db.runAsync(
+    `INSERT INTO sync_state (
+       user_id, entity_type, pull_cursor_updated_at, pull_cursor_id,
+       last_started_at, last_completed_at
+     )
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(user_id, entity_type) DO UPDATE SET
+       pull_cursor_updated_at = CASE
+         WHEN excluded.pull_cursor_updated_at IS NULL
+           THEN sync_state.pull_cursor_updated_at
+         ELSE excluded.pull_cursor_updated_at
+       END,
+       pull_cursor_id = CASE
+         WHEN excluded.pull_cursor_updated_at IS NULL
+           THEN sync_state.pull_cursor_id
+         ELSE excluded.pull_cursor_id
+       END,
+       last_completed_at = excluded.last_completed_at,
+       last_error = NULL,
+       consecutive_failures = 0`,
+    userId,
+    entityType,
+    cursorUpdatedAt,
+    cursorId,
+    completedAt,
+    completedAt,
+  );
+
+export const failSyncPull = (
+  db: SQLiteDatabase,
+  userId: number,
+  entityType: SyncEntity,
+  error: string,
+) =>
+  db.runAsync(
+    `INSERT INTO sync_state (
+       user_id, entity_type, last_error, consecutive_failures
+     )
+     VALUES (?, ?, substr(?, 1, 500), 1)
+     ON CONFLICT(user_id, entity_type) DO UPDATE SET
+       last_error = excluded.last_error,
+       consecutive_failures = sync_state.consecutive_failures + 1`,
+    userId,
+    entityType,
+    error,
+  );
+
+interface RecordSyncConflictInput {
+  userId: number;
+  entityType: SyncEntity;
+  entityLocalId: number;
+  entityRemoteId: string | null;
+  localPayload: string;
+  remotePayload: string;
+  remoteVersion: number;
+}
+
+/** Keeps one unresolved conflict per local row while retaining both snapshots. */
+export const recordSyncConflict = (
+  db: SQLiteDatabase,
+  input: RecordSyncConflictInput,
+) =>
+  db.runAsync(
+    `INSERT INTO sync_conflicts (
+       user_id, entity_type, entity_local_id, entity_remote_id,
+       local_payload, remote_payload, remote_version
+     )
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(user_id, entity_type, entity_local_id)
+       WHERE resolved_at IS NULL
+     DO UPDATE SET
+       entity_remote_id = excluded.entity_remote_id,
+       local_payload = excluded.local_payload,
+       remote_payload = excluded.remote_payload,
+       remote_version = excluded.remote_version,
+       detected_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
+    input.userId,
+    input.entityType,
+    input.entityLocalId,
+    input.entityRemoteId,
+    input.localPayload,
+    input.remotePayload,
+    input.remoteVersion,
+  );
+
+export const listOpenSyncConflicts = (db: SQLiteDatabase, userId: number) =>
+  db.getAllAsync<SyncConflict>(
+    `SELECT *
+       FROM sync_conflicts
+      WHERE user_id = ? AND resolved_at IS NULL
+      ORDER BY detected_at DESC, id DESC`,
+    [userId],
+  );
+
+export const resolveSyncConflict = (
+  db: SQLiteDatabase,
+  id: number,
+  userId: number,
+  resolution: SyncConflictResolution,
+  resolvedAt: string,
+) =>
+  db.runAsync(
+    `UPDATE sync_conflicts
+        SET resolution = ?, resolved_at = ?
+      WHERE id = ? AND user_id = ? AND resolved_at IS NULL`,
+    resolution,
+    resolvedAt,
+    id,
+    userId,
   );
