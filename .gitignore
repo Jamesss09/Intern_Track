@@ -33,6 +33,9 @@ yarn-error.*
 # local env files
 .env*.local
 
+# user-supplied source documents
+/OJT-FORMAT (1).pdf
+
 # typescript
 *.tsbuildinfo
 
