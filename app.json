@@ -13,7 +13,6 @@
     },
     "android": {
       "package": "com.interntrack.app",
-      "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#3C2274",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -23,6 +22,10 @@
       "predictiveBackGestureEnabled": false,
       "permissions": [
         "android.permission.INTERNET"
+      ],
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
       ]
     },
     "web": {
