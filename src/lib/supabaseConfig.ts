@@ -18,6 +18,17 @@ type SupabaseEnvironment = {
   EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY?: string;
 };
 
+/*
+ * Keep these as direct process.env references. Expo's public environment
+ * variable inliner only replaces static `process.env.EXPO_PUBLIC_*` access;
+ * reading process.env through a dynamic object works in Metro development but
+ * leaves a standalone release bundle without the values.
+ */
+const embeddedEnvironment: SupabaseEnvironment = {
+  EXPO_PUBLIC_SUPABASE_URL: process.env.EXPO_PUBLIC_SUPABASE_URL,
+  EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+};
+
 const missingVariable = (name: keyof SupabaseEnvironment): Error =>
   new Error(
     `Supabase is not configured. Set ${name} through .env.local for local development ` +
@@ -27,7 +38,7 @@ const missingVariable = (name: keyof SupabaseEnvironment): Error =>
 export const readSupabaseConfig = (
   environment?: SupabaseEnvironment,
 ): SupabaseConfig => {
-  const source = environment ?? process.env;
+  const source = environment ?? embeddedEnvironment;
   const url = source.EXPO_PUBLIC_SUPABASE_URL?.trim();
   const publishableKey = source.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
 
