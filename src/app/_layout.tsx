@@ -2,6 +2,8 @@
 // raises from its own initial-URL promise, and the root layout is evaluated
 // before that promise settles.
 import '@/dev/ignoreUpstreamWarnings';
+// Initializes the one Supabase client and its persistent native auth storage.
+import '@/lib/supabase';
 
 import { useMemo } from 'react';
 import { View } from 'react-native';
