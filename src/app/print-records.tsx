@@ -22,8 +22,13 @@ import * as pdfService from '@/services/pdfService';
 import * as timeRecordService from '@/services/timeRecordService';
 import { formatHours } from '@/utils/progressCalculator';
 import { minutesToHours } from '@/utils/timeCalculator';
-import { courseBlock } from '@/utils/tmcFormTemplate';
-import { monthLabel, daysInMonthIso, shiftMonthIso, startOfMonthIso, todayIso } from '@/utils/dateFormatter';
+import { courseBlock, OFFICIAL_FORM_ROWS } from '@/utils/tmcFormTemplate';
+import { monthLabel, shiftMonthIso, startOfMonthIso, todayIso } from '@/utils/dateFormatter';
+import {
+  RECORD_PDF_FORMAT_COPY,
+  resolveRecordPdfSelection,
+  type RecordPdfFormat,
+} from '@/utils/pdfFormat';
 import {
   contentWidth,
   fontSize,
@@ -45,8 +50,6 @@ type Action = 'generate' | 'print' | 'save';
  * is a list. Keeping both rather than replacing one with the other is
  * → [[Decisions#D-017 — Two PDF formats, not one replacement]].
  */
-type Format = 'tmc' | 'detail';
-
 /**
  * What the selected month actually holds, so the screen never guesses at it.
  *
@@ -107,7 +110,7 @@ export default function PrintRecordsScreen() {
   const { colors: c, elevation } = useTheme();
   const styles = useMemo(() => createStyles(c), [c]);
 
-  const [format, setFormat] = useState<Format>('tmc');
+  const [format, setFormat] = useState<RecordPdfFormat>('tmc');
   const [busy, setBusy] = useState<Action | null>(null);
   const [result, setResult] = useState<pdfService.GeneratedRecord | null>(null);
   const [monthStats, setMonthStats] = useState<MonthStats | null>(null);
@@ -256,27 +259,40 @@ export default function PrintRecordsScreen() {
    *
    * The result is a rendered document describing a specific month. Left in
    * place, a student who switched from the TMC sheet to the detailed log would
-   * press Save File and write September's school form to their Downloads folder
-   * while the screen reads "Detailed Log" — the saved file's real name is the
-   * only clue, so it looks like it worked.
+   * press Save Detailed Log and write September's school form to their Downloads
+   * folder while the screen reads "Detailed Log" — the saved file's real name is
+   * the only clue, so it looks like it worked.
    */
   const chooseFormat = useCallback(
-    (next: Format) => {
+    (next: RecordPdfFormat) => {
       setFormat(next);
       reset();
     },
     [reset],
   );
 
-  const fileName = useMemo(
-    () => (format === 'tmc' && month ? pdfService.tmcFileName(month) : pdfService.logFileName()),
+  const selectedDocument = useMemo(
+    () => resolveRecordPdfSelection(format, month),
     [format, month],
   );
 
-  const documentTitle = useMemo(
-    () => (format === 'tmc' && month ? `OJT Daily Time Record — ${monthLabel(month)}` : 'OJT Time Record'),
-    [format, month],
+  const fileName = useMemo(
+    () =>
+      selectedDocument?.format === 'tmc'
+        ? pdfService.tmcFileName(selectedDocument.monthIso)
+        : pdfService.logFileName(),
+    [selectedDocument],
   );
+
+  const documentTitle = useMemo(
+    () =>
+      selectedDocument?.format === 'tmc'
+        ? `Official OJT Form — ${monthLabel(selectedDocument.monthIso)}`
+        : 'OJT Detailed Log',
+    [selectedDocument],
+  );
+
+  const formatCopy = RECORD_PDF_FORMAT_COPY[format];
 
   /**
    * Render the document, or return the one already rendered.
@@ -286,18 +302,20 @@ export default function PrintRecordsScreen() {
    * already told the user why.
    */
   const ensureGenerated = useCallback(async (): Promise<pdfService.GeneratedRecord | null> => {
-    if (!user || !internship) return null;
-    // The detailed log covers the whole placement, so it has no month. Only the
-    // TMC sheet is month-scoped, and it is never generated without one.
-    if (format === 'tmc' && !month) return null;
+    if (!user || !internship || !selectedDocument) return null;
     if (result) return result;
 
     setBusy('generate');
     try {
       const db = await getDatabase();
       const generated =
-        format === 'tmc'
-          ? await pdfService.generateTmcFormPdf(db, user, internship, month as string)
+        selectedDocument.format === 'tmc'
+          ? await pdfService.generateTmcFormPdf(
+              db,
+              user,
+              internship,
+              selectedDocument.monthIso,
+            )
           : await pdfService.generateOjtRecordPdf(db, user, internship);
       setResult(generated);
       return generated;
@@ -341,7 +359,7 @@ export default function PrintRecordsScreen() {
     } finally {
       setBusy(null);
     }
-  }, [user, internship, format, month, result, reset, nearestMonthWithRecords]);
+  }, [user, internship, selectedDocument, result, reset, nearestMonthWithRecords, month]);
 
   /**
    * Keep a real file the student can find again.
@@ -385,14 +403,18 @@ export default function PrintRecordsScreen() {
    * log another day, come back and press Print without first pressing Create.
    */
   const onPrint = useCallback(async () => {
-    if (!user || !internship) return;
-    if (format === 'tmc' && !month) return;
+    if (!user || !internship || !selectedDocument) return;
 
     setBusy('print');
     try {
       const db = await getDatabase();
-      if (format === 'tmc') {
-        await pdfService.printTmcForm(db, user, internship, month as string);
+      if (selectedDocument.format === 'tmc') {
+        await pdfService.printTmcForm(
+          db,
+          user,
+          internship,
+          selectedDocument.monthIso,
+        );
       } else {
         await pdfService.printRecord(db, user, internship);
       }
@@ -408,7 +430,7 @@ export default function PrintRecordsScreen() {
     } finally {
       setBusy(null);
     }
-  }, [user, internship, format, month]);
+  }, [user, internship, selectedDocument]);
 
   if (!user || !internship || !summary) {
     return (
@@ -445,9 +467,17 @@ export default function PrintRecordsScreen() {
           <View style={styles.segment} accessibilityRole="radiogroup">
             {(
               [
-                { key: 'tmc' as const, label: 'TMC Form', hint: 'One month per sheet, for the supervisor to sign' },
-                { key: 'detail' as const, label: 'Detailed Log', hint: 'Every day logged, with break and running total' },
-              ] satisfies { key: Format; label: string; hint: string }[]
+                {
+                  key: 'tmc' as const,
+                  label: RECORD_PDF_FORMAT_COPY.tmc.selectorLabel,
+                  hint: RECORD_PDF_FORMAT_COPY.tmc.selectorHint,
+                },
+                {
+                  key: 'detail' as const,
+                  label: RECORD_PDF_FORMAT_COPY.detail.selectorLabel,
+                  hint: RECORD_PDF_FORMAT_COPY.detail.selectorHint,
+                },
+              ] satisfies { key: RecordPdfFormat; label: string; hint: string }[]
             ).map((option) => {
               const active = format === option.key;
               return (
@@ -539,7 +569,7 @@ export default function PrintRecordsScreen() {
           afford → [[PDF Export#Implementation Notes]].
         */}
         <View style={[styles.card, elevation.sm]}>
-          <Text style={styles.cardTitle}>What will be printed</Text>
+          <Text style={styles.cardTitle}>Selected document</Text>
 
           {format === 'tmc' ? (
             <>
@@ -564,7 +594,7 @@ export default function PrintRecordsScreen() {
                 label="Sheet covers"
                 value={
                   month
-                    ? `${monthLabel(month)} · ${daysInMonthIso(month)} dated rows`
+                    ? `${monthLabel(month)} · ${OFFICIAL_FORM_ROWS} numbered rows`
                     : '—'
                 }
               />
@@ -575,10 +605,9 @@ export default function PrintRecordsScreen() {
                 * before anything is generated rather than inferred afterwards from
                 * a file that looks the same either way.
                 *
-                * The denominator is the month's real length, not a hardcoded 31.
-                * `buildDayRows` emits one row per real day, so a September sheet has
-                * 30 of them — telling the student 31 here would have them hunting
-                * for a 31st row that was never printed.
+                * The denominator matches the supplied school's fixed form. It
+                * always has 31 numbered rows, including February and 30-day
+                * months, so the on-screen description must say the same.
                 */}
               <ListRow
                 icon="checkmark-circle-outline"
@@ -586,7 +615,7 @@ export default function PrintRecordsScreen() {
                 value={
                   !month || !stats || stats.dayCount === null
                     ? 'Checking…'
-                    : `${stats.dayCount} of ${daysInMonthIso(month)}${
+                    : `${stats.dayCount} of ${OFFICIAL_FORM_ROWS}${
                         stats.dayCount > 0 ? ` · ${formatHours(stats.hours)} hrs` : ''
                       }`
                 }
@@ -664,7 +693,7 @@ export default function PrintRecordsScreen() {
                 {result.numberOfPages} {result.numberOfPages === 1 ? 'page' : 'pages'} ·{' '}
                 {result.recordCount} {result.recordCount === 1 ? 'day' : 'days'} ·{' '}
                 {formatHours(minutesToHours(result.totalMinutes))} hrs.{'\n'}
-                Save File writes a named PDF copy to a folder you choose.
+                {formatCopy.saveLabel} writes a named PDF copy to a folder you choose.
               </Text>
             )}
           </View>
@@ -680,7 +709,7 @@ export default function PrintRecordsScreen() {
         */}
         <View style={styles.actions}>
           <Button
-            label={format === 'tmc' ? 'Create TMC Form' : 'Create Detailed Log'}
+            label={formatCopy.createLabel}
             onPress={ensureGenerated}
             loading={busy === 'generate'}
             disabled={busy !== null && busy !== 'generate'}
@@ -692,7 +721,7 @@ export default function PrintRecordsScreen() {
             }
           />
           <Button
-            label="Save File"
+            label={formatCopy.saveLabel}
             onPress={onSave}
             variant="secondary"
             loading={busy === 'save'}
@@ -705,7 +734,7 @@ export default function PrintRecordsScreen() {
             }
           />
           <Button
-            label="Print"
+            label={formatCopy.printLabel}
             onPress={onPrint}
             variant="secondary"
             loading={busy === 'print'}

@@ -27,7 +27,7 @@
 
 import type { Internship, TimeRecord, User } from '@/types';
 import { escapeHtml } from './htmlTemplate';
-import { daysInMonthIso, formatDateLong, formatTimeNoMeridiem, parseIsoDate } from './dateFormatter';
+import { formatDateLong, formatTimeNoMeridiem, parseIsoDate } from './dateFormatter';
 import { formatHours } from './progressCalculator';
 import { round2 } from './timeCalculator';
 
@@ -38,6 +38,9 @@ const BRAND_LIGHT = '#2E56B3';
 
 /** Grey fill on the table header row. The form prints its own header in grey. */
 const HEADER_FILL = '#D9D9D9';
+
+/** The supplied school form always prints numbered rows 1–31. */
+export const OFFICIAL_FORM_ROWS = 31;
 
 export interface TmcFormData {
   user: User;
@@ -51,7 +54,7 @@ export interface TmcFormData {
    * which is what a form is for.
    */
   records: TimeRecord[];
-  /** Any day inside the target month. Rows are numbered 1 to the month's length. */
+  /** Any day inside the target month. The official form always has rows 1–31. */
   monthIso: string;
   /**
    * The school seal, already base64-inlined. `null` renders the letterhead
@@ -181,7 +184,7 @@ const halfOf = (record: TimeRecord, half: 'am' | 'pm', substitute: boolean): Hal
 };
 
 /**
- * Roll a month's records up into 1..N printed rows.
+ * Roll a month's records up into the official form's fixed rows 1..31.
  *
  * **The AM/PM rule.** Each record carries its own four times, so a morning
  * session and an afternoon session on the same day are separate, real data and
@@ -228,10 +231,9 @@ export const buildDayRows = (monthIso: string, records: TimeRecord[]): TmcDayRow
     else byDay.set(day, [r]);
   }
 
-  // `time_in` is a zero-padded `HH:MM`, so a plain string sort is chronological.
-  const total = daysInMonthIso(monthIso);
-
-  return Array.from({ length: total }, (_, index) => {
+  // The source document is a reusable monthly sheet and always includes 1–31,
+  // even when the selected calendar month ends sooner.
+  return Array.from({ length: OFFICIAL_FORM_ROWS }, (_, index) => {
     const day = index + 1;
     const dayRecords = byDay.get(day);
 

@@ -16,9 +16,10 @@ import {
   buildDayRows,
   buildTmcFormHtml,
   courseBlock,
+  OFFICIAL_FORM_ROWS,
   type TmcFormData,
 } from '@/utils/tmcFormTemplate';
-import { daysInMonthIso, formatTimeNoMeridiem } from '@/utils/dateFormatter';
+import { formatTimeNoMeridiem } from '@/utils/dateFormatter';
 import type { Internship, TimeRecord, User } from '@/types';
 
 const user = (over: Partial<User> = {}): User => ({
@@ -102,20 +103,20 @@ const render = (over: Partial<TmcFormData> = {}): string =>
     ...over,
   });
 
-describe('buildDayRows — one row per numbered day', () => {
-  it('numbers 1..N for the length of the month', () => {
+describe('buildDayRows — the official 31 numbered rows', () => {
+  it('numbers every form row from 1 through 31', () => {
     expect(buildDayRows('2026-09-01', []).map((r) => r.day)).toEqual(
-      Array.from({ length: 30 }, (_, i) => i + 1),
+      Array.from({ length: OFFICIAL_FORM_ROWS }, (_, i) => i + 1),
     );
   });
 
   it.each([
     ['2026-10-01', 31, 'October'],
-    ['2026-09-01', 30, 'September'],
-    ['2026-04-01', 30, 'April'],
-    ['2026-02-01', 28, 'February, common year'],
-    ['2028-02-01', 29, 'February, leap year'],
-  ])('%s prints %i rows (%s)', (monthIso, expected) => {
+    ['2026-09-01', 31, 'September'],
+    ['2026-04-01', 31, 'April'],
+    ['2026-02-01', 31, 'February, common year'],
+    ['2028-02-01', 31, 'February, leap year'],
+  ])('%s prints %i rows (%s)', (monthIso, expected, _label) => {
     expect(buildDayRows(monthIso, [])).toHaveLength(expected);
   });
 
@@ -137,18 +138,7 @@ describe('buildDayRows — one row per numbered day', () => {
     expect(buildDayRows('2026-09-17', [rec('2026-09-30')])[29].amIn).toBe('8:00');
   });
 
-  /**
-   * The export screen tells the student "N of M rows filled" before anything is
-   * generated, and `M` comes from `daysInMonthIso`. It once hardcoded 31, so a
-   * September student was told to look for a 31st row the form never printed.
-   *
-   * The screen is a component and this is not, but the number it shows is only
-   * honest if it equals the number of rows the document actually has — so the
-   * two are pinned together here rather than trusted to stay in step.
-   */
-  it('agrees with daysInMonthIso on how many rows each month has', () => {
-    // February 2028 is in here on purpose: 29 rows, and a hardcoded 31 would
-    // have passed a February-2026 case while still being wrong.
+  it('keeps all 31 source-form rows in every calendar month', () => {
     for (const monthIso of [
       '2026-01-01',
       '2026-02-01',
@@ -157,7 +147,7 @@ describe('buildDayRows — one row per numbered day', () => {
       '2026-10-01',
       '2028-02-01',
     ]) {
-      expect(daysInMonthIso(monthIso)).toBe(buildDayRows(monthIso, []).length);
+      expect(buildDayRows(monthIso, [])).toHaveLength(OFFICIAL_FORM_ROWS);
     }
   });
 
@@ -172,7 +162,7 @@ describe('buildDayRows — one row per numbered day', () => {
    * which is what a legitimate blank form also looks like.
    *
    * Pinned on both halves: the row count *and* the attendance. A test that only
-   * checked the length would pass on 30 empty rows, which is the other way this
+   * checked the length would pass on 31 empty rows, which is the other way this
    * bug can hide.
    */
   it.each(['2026-09', '2026-01', '2026-02', '2028-02', '2026-12'])(
@@ -183,7 +173,7 @@ describe('buildDayRows — one row per numbered day', () => {
       const fromLong = buildDayRows(`${short}-01`, records);
 
       expect(fromShort).toEqual(fromLong);
-      expect(fromShort).toHaveLength(daysInMonthIso(short));
+      expect(fromShort).toHaveLength(OFFICIAL_FORM_ROWS);
       // The attendance itself, so an all-blank sheet cannot satisfy this.
       expect(fromShort[1].amIn).toBe('8:00');
       expect(fromShort[1].amOut).toBe('5:00');
@@ -683,8 +673,8 @@ describe('buildTmcFormHtml — escaping', () => {
 
 describe('buildTmcFormHtml — one page', () => {
   /**
-   * Mirrors the budget in the template's CSS comment. A 31-day month is the
-   * worst case; everything else is shorter.
+   * Mirrors the budget in the template's CSS comment. The source form always
+   * prints all 31 rows.
    *
    * If this fails, the fix is in the CSS — not by loosening this number, and
    * not by removing the signature block, which is required content.

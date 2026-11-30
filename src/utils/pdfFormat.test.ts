@@ -1,0 +1,44 @@
+import {
+  RECORD_PDF_FORMAT_COPY,
+  resolveRecordPdfSelection,
+  type RecordPdfFormat,
+} from './pdfFormat';
+
+describe('RECORD_PDF_FORMAT_COPY', () => {
+  it.each([
+    ['tmc', 'Official OJT Form'],
+    ['detail', 'Detailed Log'],
+  ] satisfies [RecordPdfFormat, string][])(
+    'names the selected %s format in every action',
+    (format, documentName) => {
+      const copy = RECORD_PDF_FORMAT_COPY[format];
+
+      expect(copy.selectorLabel).toBe(documentName);
+      expect(copy.createLabel).toContain(documentName);
+      expect(copy.saveLabel).toContain(documentName);
+      expect(copy.printLabel).toContain(documentName);
+    },
+  );
+
+  it('keeps the two formats visibly distinct', () => {
+    expect(RECORD_PDF_FORMAT_COPY.tmc).not.toEqual(RECORD_PDF_FORMAT_COPY.detail);
+  });
+});
+
+describe('resolveRecordPdfSelection', () => {
+  it('routes the official form with its selected month', () => {
+    expect(resolveRecordPdfSelection('tmc', '2026-09-01')).toEqual({
+      format: 'tmc',
+      monthIso: '2026-09-01',
+    });
+  });
+
+  it('routes the detailed log without a month', () => {
+    expect(resolveRecordPdfSelection('detail', null)).toEqual({ format: 'detail' });
+    expect(resolveRecordPdfSelection('detail', '2026-09-01')).toEqual({ format: 'detail' });
+  });
+
+  it('does not route an official form before a month is available', () => {
+    expect(resolveRecordPdfSelection('tmc', null)).toBeNull();
+  });
+});

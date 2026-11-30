@@ -15,8 +15,6 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, normalize } from 'node:path';
 
 import { toBase64, toDataUri } from '@/utils/base64';
-import { buildTmcFormHtml } from '@/utils/tmcFormTemplate';
-import type { Internship, User } from '@/types';
 
 const bytes = (...values: number[]) => new Uint8Array(values);
 
@@ -104,89 +102,30 @@ describe('toDataUri', () => {
   });
 });
 
-/*
- * The regression this module was written for.
- *
- * `loadLogoDataUri` used to call `new File(uri).base64Sync()`, which does not
- * exist on `expo-file-system`'s `File`. The `TypeError` was swallowed by a bare
- * `catch`, so every export silently printed with no seal and nothing failed. The
- * unit tests above cannot catch that — it lives in the service, behind two
- * native modules — so the asset is encoded here directly and checked end to end:
- * real bytes in, a decodable PNG data URI inside the rendered document out.
- *
- * What this cannot cover is the `Asset.fromModule` / `File.arrayBuffer()` pair,
- * which are the only native calls in the chain. Those are now two lines each
- * and no longer do any encoding.
- */
-describe('the real TMC_Logo.png', () => {
-  const path = join(__dirname, '..', '..', 'assets', 'TMC_Logo.png');
+describe('the official OJT PDF asset', () => {
+  const path = join(__dirname, '..', '..', 'assets', 'OJT-Daily-Time-Record-Template.pdf');
   const file = new Uint8Array(readFileSync(path));
 
   it('exists where pdfService requires it, with the exact case', () => {
-    // Metro and the device filesystem are case-sensitive, so a near-miss in
-    // `require('../assets/TMC_Logo.png')` is a build error, not a wrong image.
-    expect(path.endsWith(join('assets', 'TMC_Logo.png'))).toBe(true);
+    expect(path.endsWith(join('assets', 'OJT-Daily-Time-Record-Template.pdf'))).toBe(true);
     expect(file.byteLength).toBeGreaterThan(0);
   });
 
-  it('is a real PNG', () => {
-    expect([...file.slice(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  it('is a real PDF', () => {
+    expect(Buffer.from(file.slice(0, 5)).toString('ascii')).toBe('%PDF-');
   });
 
   it('survives the base64 round trip byte for byte', () => {
     expect(Buffer.from(toBase64(file), 'base64')).toEqual(Buffer.from(file));
   });
 
-  it('lands in the rendered document as a decodable image', () => {
-    const user = {
-      id: 1, full_name: 'Juan Dela Cruz', email: 'j@e.com', password_hash: 'x',
-      student_id: '2021-0142', course: 'BSIT', year_level: '3rd Year', block: '3A',
-      created_at: '', updated_at: null,
-    } as User;
-    const internship = {
-      id: 1, user_id: 1, company_name: 'BDMPC', position: 'IT Intern',
-      required_hours: 486, start_date: '2026-06-01', end_date: null,
-      is_active: 1, created_at: '',
-    } as Internship;
-
-    const html = buildTmcFormHtml({
-      user, internship, records: [], monthIso: '2026-09-01',
-      logoDataUri: toDataUri('image/png', file),
-      generatedOn: new Date('2026-09-29T10:00:00Z'),
-    });
-
-    const src = html.match(/<img src="(data:image\/png;base64,[^"]+)"/);
-    expect(src).not.toBeNull();
-    // Same bytes back out of the document — the print engine will receive the
-    // seal the repo holds, not a corrupted or empty image.
-    expect(Buffer.from(src![1].split(',')[1], 'base64')).toEqual(Buffer.from(file));
-  });
-
-  it('is small enough to inline on every export', () => {
-    // Guards the downscale. The original was 906 KB, which put 1.2 MB of
-    // base64 into every single export for an image printed 28 mm wide.
-    expect(file.byteLength).toBeLessThan(250 * 1024);
-  });
-
-  /*
-   * The second bug, and the reason the first one took so long to find.
-   *
-   * `require('../assets/TMC_Logo.png')` sat in `src/services/`, so it resolved
-   * to `src/assets/` — a directory that does not exist. Metro reported
-   * "Cannot find module", the fallback printed without the seal, and every other
-   * test in this suite still passed: they reach the asset through a path built
-   * from `__dirname` in `src/utils/`, two levels down, which happened to be
-   * correct *there* and said nothing about the service.
-   *
-   * So the path is not re-derived here — it is read out of the source and
-   * resolved exactly as Metro resolves it. That fails on a wrong depth, a
-   * renamed file, and a changed case, which is the whole point.
-   */
   it('is the file pdfService actually requires, resolved the way Metro resolves it', () => {
     const serviceDir = join(__dirname, '..', 'services');
     const source = readFileSync(join(serviceDir, 'pdfService.ts'), 'utf8');
 
-    const required = source.match(/require\('([^']*TMC_Logo\.png)'\)/);
+    const required = source.match(
+      /require\('([^']*OJT-Daily-Time-Record-Template\.pdf)'\)/,
+    );
     expect(required).not.toBeNull();
 
     const resolved = normalize(join(serviceDir, required![1]));

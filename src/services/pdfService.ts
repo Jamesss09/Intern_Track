@@ -1,10 +1,9 @@
 /**
  * PDF generation and distribution.
  *
- * This is the only file that imports `expo-print` and `expo-file-system`. The
- * HTML itself lives in `utils/htmlTemplate.ts` and `utils/tmcFormTemplate.ts` as
- * pure functions, so a document can be rendered and inspected in a test or on
- * the web with no device.
+ * This is the only file that imports `expo-print` and `expo-file-system`.
+ * Detailed-log HTML lives in `utils/htmlTemplate.ts`; the official form writes
+ * onto the school's bundled PDF in `utils/tmcPdfTemplate.ts`.
  *
  * Two formats are produced from one service:
  *
@@ -30,11 +29,11 @@ import { Asset } from 'expo-asset';
 import { Directory, File, Paths } from 'expo-file-system';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { Internship, TimeRecord, User } from '@/types';
-import { toDataUri } from '@/utils/base64';
+import { toBase64 } from '@/utils/base64';
 import * as queries from '@/database/queries';
 import { summarize } from '@/utils/progressCalculator';
 import { buildRecordHtml, type RecordPdfData } from '@/utils/htmlTemplate';
-import { buildTmcFormHtml } from '@/utils/tmcFormTemplate';
+import { fillOfficialTmcPdf } from '@/utils/tmcPdfTemplate';
 import { endOfMonthIso, monthLabel, startOfMonthIso } from '@/utils/dateFormatter';
 
 export interface GeneratedRecord {
@@ -46,7 +45,8 @@ export interface GeneratedRecord {
    */
   base64: string;
   numberOfPages: number;
-  html: string;
+  /** Present for the HTML detailed log; the official form is rendered from PDF. */
+  html?: string;
   /**
    * How many attendance records went into the document.
    *
@@ -150,66 +150,23 @@ export const printRecord = async (
 
 // ── the TMC daily time record form ───────────────────────────────────────
 
-/**
- * The school seal as a `data:` URI, or `null` if it could not be read.
- *
- * The bytes have to be inlined rather than referenced. iOS print HTML is
- * rendered by `WKWebView`, which will not load a `file://` asset URL — a
- * documented `expo-print` limitation — so `<img src="./tmc-logo.png">` silently
- * produces a broken image on iOS and a working one on Android. Base64 works
- * identically on both.
- *
- * Memoised at module scope because the asset never changes within a session,
- * and `downloadAsync` writes into the cache directory: re-reading it on every
- * export would mean a disk hit for a file that is already in memory. A rejected
- * promise is cached too, so a missing logo does not turn into a retry storm —
- * the fallback is the letterhead without a seal, which is a usable document.
- */
-let logoPromise: Promise<string | null> | null = null;
+/** Original school PDF bytes, cached after Expo resolves the bundled asset. */
+let officialTemplatePromise: Promise<Uint8Array> | null = null;
 
-const loadLogoDataUri = (): Promise<string | null> => {
-  logoPromise ??= (async () => {
-    try {
-      // Relative, not `@/assets/...`: a `require()` of a binary asset is
-      // resolved by Metro's asset registry, and a relative path is the form
-      // that registry is documented against.
-      //
-      // The depth is `../../`, not `../`. This file is at `src/services/`, so
-      // `../assets/` means `src/assets/` — which does not exist — while the
-      // assets folder is at the *project root*. Metro reported
-      // "Cannot find module '../assets/TMC_Logo.png'" and the fallback
-      // swallowed it into a seal-less form. Count the directories.
-      //
-      // The name matches the file on disk exactly — Metro and the device
-      // filesystem are case-sensitive, so `TMC_Logo.png` and `tmc-logo.png` are
-      // two different assets there even though a Windows checkout shows only
-      // one. Getting the case wrong is a build error, not a wrong image.
-      const asset = Asset.fromModule(require('../../assets/TMC_Logo.png'));
-      await asset.downloadAsync();
-      if (!asset.localUri) throw new Error('asset resolved without a localUri');
-
-      // `arrayBuffer()` then encode, rather than a base64 method on `File`.
-      // There isn't one: the class exposes `text()`, `bytes()` and
-      // `arrayBuffer()`, and a `base64Sync()` call throws `TypeError` — which
-      // this `catch` turned into a silently seal-less form. → [[PDF Export#The School Logo]]
-      const bytes = new Uint8Array(await new File(asset.localUri).arrayBuffer());
-      return toDataUri('image/png', bytes);
-    } catch (error) {
-      // Still degrades rather than failing the export: a form without a seal is
-      // a usable document, and a student's month of hours should not be
-      // unreachable because of a missing image.
-      //
-      // But not silently. The previous version of this caught and returned
-      // nothing, which is exactly how a non-existent `base64Sync()` shipped as
-      // a broken image nobody noticed until it was printed.
-      if (__DEV__) {
-        console.warn('[pdf] Could not inline the TMC logo; printing without it.', error);
-      }
-      return null;
+const loadOfficialTemplate = (): Promise<Uint8Array> => {
+  officialTemplatePromise ??= (async () => {
+    const asset = Asset.fromModule(
+      require('../../assets/OJT-Daily-Time-Record-Template.pdf'),
+    );
+    await asset.downloadAsync();
+    if (!asset.localUri) {
+      throw new Error('The official OJT PDF template is unavailable on this device.');
     }
+
+    return new Uint8Array(await new File(asset.localUri).arrayBuffer());
   })();
 
-  return logoPromise;
+  return officialTemplatePromise;
 };
 
 /**
@@ -292,23 +249,17 @@ export const generateTmcFormPdf = async (
     throw new TmcMonthEmptyError(monthIso, months.map((m) => m.month));
   }
 
-  const logoDataUri = await loadLogoDataUri();
-
-  const html = buildTmcFormHtml({
+  const template = await loadOfficialTemplate();
+  const pdfBytes = await fillOfficialTmcPdf(template, {
     user,
     internship,
     records: records as TimeRecord[],
     monthIso,
-    logoDataUri,
-    generatedOn: new Date(),
   });
 
-  const { base64, numberOfPages } = await renderPdf(html);
-
   return {
-    base64,
-    numberOfPages,
-    html,
+    base64: toBase64(pdfBytes),
+    numberOfPages: 1,
     recordCount: records.length,
     totalMinutes: totals?.total_minutes ?? 0,
   };
@@ -321,8 +272,8 @@ export const printTmcForm = async (
   internship: Internship,
   monthIso: string,
 ): Promise<void> => {
-  const { html } = await generateTmcFormPdf(db, user, internship, monthIso);
-  await Print.printAsync({ html });
+  const { base64 } = await generateTmcFormPdf(db, user, internship, monthIso);
+  await Print.printAsync({ uri: `data:application/pdf;base64,${base64}` });
 };
 
 // ── where the file goes ───────────────────────────────────────────────────
