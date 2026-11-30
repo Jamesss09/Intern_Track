@@ -51,7 +51,7 @@ export default function SettingsScreen() {
   const confirmDelete = () => {
     Alert.alert(
       'Delete everything?',
-      `This permanently removes your account, your OJT details and every logged record from this device. It cannot be undone. Export a PDF first if you need a copy.`,
+      `This permanently removes your Supabase account, your OJT details, and every logged record from this device and the cloud. It cannot be undone. Export a PDF first if you need a copy.`,
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Delete permanently', style: 'destructive', onPress: () => void deleteAccount() },
@@ -179,20 +179,14 @@ export default function SettingsScreen() {
               onPress={() => {}}
             />
           </Link>
-          {/*
-            Listed as a row rather than omitted, so a student who goes looking
-            for a verification toggle finds the answer instead of concluding the
-            app is missing one. "Not applicable" is the honest value: the
-            password hash is the only credential, and it never leaves the device.
-          */}
           <ListRow
             icon="finger-print-outline"
             label="Two-factor verification"
-            value="Not applicable"
+            value="Not enabled"
           />
           <Text style={styles.muted}>
-            There is no password reset. Your account lives only on this device, so a forgotten
-            password means deleting the data in the app and every hour logged with it.
+            Password recovery links are sent to your account email and open securely in
+            InternTrack.
           </Text>
         </View>
 
@@ -200,8 +194,8 @@ export default function SettingsScreen() {
         <View style={[styles.card, elevation.sm]}>
           <Text style={styles.cardTitle}>Data &amp; account</Text>
           <Text style={styles.muted}>
-            Everything is stored only on this device. Uninstalling the app deletes it, so export
-            a PDF before you do.
+            SQLite keeps the app usable locally. Supabase protects your account and will become
+            the authoritative backup when synchronization is enabled.
           </Text>
           <Link href="/print-records" asChild>
             <Button
@@ -226,8 +220,8 @@ export default function SettingsScreen() {
           <ListRow icon="person-outline" label="Developer" value={DEVELOPER_NAME} />
           <ListRow icon="pricetag-outline" label="Version" value={APP_VERSION} />
           <Text style={styles.muted}>
-            An offline logbook for OJT hours. No account server, no tracking, no network calls —
-            everything stays on this device until you delete it.
+            An offline-first logbook for OJT hours with secure Supabase account access. InternTrack
+            does not include advertising or behavioral tracking.
           </Text>
         </View>
       </ScrollView>

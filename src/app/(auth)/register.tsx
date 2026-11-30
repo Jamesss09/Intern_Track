@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { useRouter } from 'expo-router';
 import {
+  Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -76,7 +77,7 @@ export default function RegisterScreen() {
     setSubmitted(true);
     clearError();
     try {
-      await createAccount({
+      const result = await createAccount({
         full_name: values.full_name,
         email: values.email,
         password: values.password,
@@ -85,6 +86,13 @@ export default function RegisterScreen() {
         year_level: values.year_level || null,
         block: values.block || null,
       });
+      if (result === 'confirmation-required') {
+        Alert.alert(
+          'Check your email',
+          'Open the confirmation link on this device to finish creating your account.',
+          [{ text: 'OK', onPress: () => router.replace('/(auth)/login') }],
+        );
+      }
     } catch {
       // Already surfaced through `error` in context.
     }

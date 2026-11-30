@@ -4,6 +4,7 @@ import {
   Image,
   KeyboardAvoidingView,
   Platform,
+  Alert,
   ScrollView,
   StyleSheet,
   Text,
@@ -57,7 +58,10 @@ export default function LoginScreen() {
     clearError();
     setRetryAfter(0);
     try {
-      await login(values.email, values.password);
+      const result = await login(values.email, values.password);
+      if (result === 'confirmation-required') {
+        Alert.alert('Check your email', AUTH_ERRORS.confirmationRequired);
+      }
     } catch (error) {
       // Already surfaced through `error` in context. The countdown is the one
       // thing this screen has to add, and the typed error carries it.
@@ -143,6 +147,9 @@ export default function LoginScreen() {
           ) : null}
 
           <Button label="Login" onPress={onSubmit} loading={busy} disabled={locked} fullWidth />
+          <Link href="/(auth)/forgot-password" asChild>
+            <Text style={styles.forgotLink}>Forgot password?</Text>
+          </Link>
         </View>
 
         <View style={styles.footer}>
@@ -153,18 +160,11 @@ export default function LoginScreen() {
             </Link>
           </Text>
 
-          {/*
-            The absence of a "forgot password" link is otherwise just a missing
-            feature. It is not one — with no server and no email there is nothing
-            to send a reset to, and the only recovery is deleting the app's data,
-            which takes every logged hour with it. Better said here than
-            discovered by a student who is already locked out.
-          */}
           <View style={styles.noReset}>
-            <Ionicons name="information-circle-outline" size={14} color={c.textMuted} />
+            <Ionicons name="cloud-outline" size={14} color={c.textMuted} />
             <Text style={styles.noResetText}>
-              Accounts are stored only on this device. There is no password reset — if you forget
-              your password, you will need to delete the app&apos;s data and start again.
+              Sign-in is protected by Supabase. Your OJT records remain available locally after
+              your account is securely connected.
             </Text>
           </View>
         </View>
@@ -200,6 +200,13 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
     },
 
     form: { gap: spacing.lg },
+    forgotLink: {
+      alignSelf: 'center',
+      color: c.primary,
+      fontSize: fontSize.sm,
+      fontWeight: fontWeight.semibold,
+      padding: spacing.xs,
+    },
 
     alert: {
       flexDirection: 'row',

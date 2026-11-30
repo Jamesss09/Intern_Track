@@ -20,6 +20,12 @@ export const supabase = createClient(config.url, config.publishableKey, {
     autoRefreshToken: true,
     persistSession: true,
     detectSessionInUrl: false,
+    flowType: 'pkce',
+    // Correlates each email callback with its own stored verifier when a user
+    // requests confirmation and recovery emails close together.
+    experimental: {
+      appendPkceFlowIdToRedirects: true,
+    },
   },
 });
 

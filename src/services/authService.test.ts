@@ -1,0 +1,261 @@
+import type { User as AuthUser } from '@supabase/supabase-js';
+import type { User } from '@/types';
+import { getDatabase, withDatabaseTransaction } from '@/database/database';
+import * as queries from '@/database/queries';
+import { supabase } from '@/lib/supabase';
+import { verifyPassword } from '@/utils/passwordHasher';
+import {
+  AUTH_ERRORS,
+  completeAuthRedirect,
+  deleteAccount,
+  hydrateAuthenticatedUser,
+  login,
+  register,
+  restoreSession,
+} from './authService';
+
+jest.mock('@/database/database', () => ({
+  getDatabase: jest.fn(),
+  withDatabaseTransaction: jest.fn(),
+}));
+jest.mock('@/database/queries', () => ({
+  clearAuthAttempts: jest.fn(),
+  deleteExpiredAuthClaims: jest.fn(),
+  deleteUser: jest.fn(),
+  deletePendingAuthClaim: jest.fn(),
+  getAuthAttemptState: jest.fn(),
+  getPendingAuthClaimByEmail: jest.fn(),
+  getUserByAuthUserId: jest.fn(),
+  getUserByEmail: jest.fn(),
+  getUserById: jest.fn(),
+  insertAuthenticatedUser: jest.fn(),
+  linkUserToAuth: jest.fn(),
+  recordFailedAttempt: jest.fn(),
+  savePendingAuthClaim: jest.fn(),
+}));
+jest.mock('@/lib/supabase', () => ({
+  supabase: {
+    auth: {
+      exchangeCodeForSession: jest.fn(),
+      getSession: jest.fn(),
+      resend: jest.fn(),
+      signInWithPassword: jest.fn(),
+      signOut: jest.fn(),
+      signUp: jest.fn(),
+    },
+    from: jest.fn(),
+    rpc: jest.fn(),
+  },
+}));
+jest.mock('@/utils/passwordHasher', () => ({
+  verifyPassword: jest.fn(),
+}));
+
+const db = { name: 'auth-test-db' };
+
+const user = (overrides: Partial<User> = {}): User => ({
+  id: 1,
+  full_name: 'Legacy Student',
+  email: 'student@example.com',
+  password_hash: 'legacy-hash',
+  student_id: '2026-0001',
+  course: 'BSIT',
+  year_level: '4th Year',
+  block: '4A',
+  avatar_path: null,
+  created_at: '2026-01-01 00:00:00',
+  updated_at: null,
+  auth_user_id: null,
+  cloud_version: 0,
+  server_updated_at: null,
+  local_updated_at: '2026-11-30T00:00:00.000Z',
+  sync_status: 'local',
+  sync_error: null,
+  ...overrides,
+});
+
+const authUser = (overrides: Partial<AuthUser> = {}): AuthUser =>
+  ({
+    id: '11111111-1111-4111-8111-111111111111',
+    email: 'student@example.com',
+    aud: 'authenticated',
+    role: 'authenticated',
+    created_at: '2026-11-30T00:00:00.000Z',
+    app_metadata: { provider: 'email', providers: ['email'] },
+    user_metadata: {},
+    ...overrides,
+  }) as AuthUser;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.mocked(getDatabase).mockResolvedValue(db as never);
+  jest.mocked(withDatabaseTransaction).mockImplementation(async (task) =>
+    task(db as never));
+  jest.mocked(queries.deleteExpiredAuthClaims).mockResolvedValue({} as never);
+  jest.mocked(queries.getAuthAttemptState).mockResolvedValue({
+    failed_count: 0,
+    last_failure_at: null,
+    locked_until: null,
+  });
+  jest.mocked(queries.clearAuthAttempts).mockResolvedValue({} as never);
+  jest.mocked(queries.savePendingAuthClaim).mockResolvedValue({} as never);
+});
+
+describe('Supabase registration', () => {
+  it('uses PKCE email confirmation without creating a local password row', async () => {
+    jest.mocked(queries.getUserByEmail).mockResolvedValue(null);
+    jest.mocked(supabase.auth.signUp).mockResolvedValue({
+      data: { user: authUser(), session: null },
+      error: null,
+    } as never);
+
+    await expect(
+      register({
+        full_name: '  New Student  ',
+        email: ' Student@Example.com ',
+        password: 'Password1',
+        block: '4a',
+      }),
+    ).resolves.toEqual({ status: 'confirmation-required' });
+
+    expect(supabase.auth.signUp).toHaveBeenCalledWith({
+      email: 'student@example.com',
+      password: 'Password1',
+      options: {
+        emailRedirectTo: 'interntrack://auth/callback',
+        data: {
+          full_name: 'New Student',
+          student_id: null,
+          course: null,
+          year_level: null,
+          block: '4A',
+        },
+      },
+    });
+    expect(queries.insertAuthenticatedUser).not.toHaveBeenCalled();
+  });
+
+  it('directs an existing legacy email through the secure sign-in claim', async () => {
+    jest.mocked(queries.getUserByEmail).mockResolvedValue(user());
+
+    await expect(
+      register({
+        full_name: 'Legacy Student',
+        email: 'student@example.com',
+        password: 'Password1',
+      }),
+    ).rejects.toThrow(AUTH_ERRORS.legacyRegistration);
+    expect(supabase.auth.signUp).not.toHaveBeenCalled();
+  });
+});
+
+describe('legacy account linking', () => {
+  it('requires the old local password before contacting Supabase', async () => {
+    jest.mocked(queries.getUserByEmail).mockResolvedValue(user());
+    jest.mocked(verifyPassword).mockResolvedValue(false);
+
+    await expect(login('student@example.com', 'wrong')).rejects.toThrow(
+      AUTH_ERRORS.invalidCredentials,
+    );
+
+    expect(supabase.auth.signInWithPassword).not.toHaveBeenCalled();
+    expect(queries.savePendingAuthClaim).not.toHaveBeenCalled();
+  });
+
+  it('links exactly once after local and Supabase proofs both succeed', async () => {
+    const legacy = user();
+    const linked = user({
+      auth_user_id: authUser().id,
+      password_hash: '',
+    });
+    jest.mocked(queries.getUserByEmail).mockResolvedValue(legacy);
+    jest.mocked(verifyPassword).mockResolvedValue(true);
+    jest.mocked(supabase.auth.signInWithPassword).mockResolvedValue({
+      data: { user: authUser(), session: { user: authUser() } },
+      error: null,
+    } as never);
+    jest.mocked(queries.getUserByAuthUserId).mockResolvedValue(null);
+    jest.mocked(queries.getPendingAuthClaimByEmail).mockResolvedValue({
+      user_id: legacy.id,
+      email: legacy.email,
+      created_at: '2026-11-30T00:00:00.000Z',
+      expires_at: '2026-12-01T00:00:00.000Z',
+    });
+    jest.mocked(queries.linkUserToAuth).mockResolvedValue({
+      changes: 1,
+      lastInsertRowId: 0,
+    });
+    jest.mocked(queries.getUserById).mockResolvedValue(linked);
+
+    await expect(login(legacy.email, 'Password1')).resolves.toEqual({
+      status: 'authenticated',
+      user: linked,
+    });
+
+    expect(queries.savePendingAuthClaim).toHaveBeenCalledWith(db, legacy.id, legacy.email);
+    expect(queries.linkUserToAuth).toHaveBeenCalledWith(
+      db,
+      legacy.id,
+      authUser().id,
+      legacy.email,
+    );
+    expect(queries.deletePendingAuthClaim).toHaveBeenCalledWith(db, legacy.id);
+    expect(supabase.from).not.toHaveBeenCalled();
+  });
+
+  it('never claims a same-email local profile without a live password proof', async () => {
+    jest.mocked(queries.getUserByAuthUserId).mockResolvedValue(null);
+    jest.mocked(queries.getUserByEmail).mockResolvedValue(user());
+    jest.mocked(queries.getPendingAuthClaimByEmail).mockResolvedValue(null);
+
+    await expect(
+      hydrateAuthenticatedUser(
+        authUser({ id: '22222222-2222-4222-8222-222222222222' }),
+      ),
+    ).rejects.toThrow(AUTH_ERRORS.legacyLinkRequired);
+    expect(queries.linkUserToAuth).not.toHaveBeenCalled();
+  });
+});
+
+describe('session and deep-link handling', () => {
+  it('restores an already-linked SQLite profile without a cloud profile request', async () => {
+    const linked = user({ auth_user_id: authUser().id, password_hash: '' });
+    jest.mocked(supabase.auth.getSession).mockResolvedValue({
+      data: { session: { user: authUser() } },
+      error: null,
+    } as never);
+    jest.mocked(queries.getUserByAuthUserId).mockResolvedValue(linked);
+
+    await expect(restoreSession()).resolves.toEqual(linked);
+    expect(supabase.from).not.toHaveBeenCalled();
+  });
+
+  it('deletes only through the argument-free owner RPC before clearing SQLite', async () => {
+    jest.mocked(supabase.rpc).mockResolvedValue({ data: null, error: null } as never);
+    jest.mocked(queries.deleteUser).mockResolvedValue({} as never);
+    jest.mocked(supabase.auth.signOut).mockResolvedValue({ error: null });
+
+    await deleteAccount(1);
+
+    expect(supabase.rpc).toHaveBeenCalledWith('delete_own_account');
+    expect(supabase.rpc).toHaveBeenCalledTimes(1);
+    expect(queries.deleteUser).toHaveBeenCalledWith(db, 1);
+    expect(supabase.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+  });
+
+  it('exchanges the callback code with its matching PKCE flow', async () => {
+    jest.mocked(supabase.auth.exchangeCodeForSession).mockResolvedValue({
+      data: { session: null, user: null, redirectType: null },
+      error: null,
+    } as never);
+
+    await completeAuthRedirect(
+      'interntrack://auth/callback?code=auth-code&sb_flow_id=flow-123',
+    );
+
+    expect(supabase.auth.exchangeCodeForSession).toHaveBeenCalledWith(
+      'auth-code',
+      { flowId: 'flow-123' },
+    );
+  });
+});

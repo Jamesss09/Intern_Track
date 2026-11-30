@@ -33,16 +33,7 @@ const schema = z
 
 type ChangeValues = z.infer<typeof schema>;
 
-/**
- * Change password.
- *
- * There is no "forgot password" link anywhere in this app and there cannot be
- * one: no server, no email, no recovery key. The account is a row in a SQLite
- * file inside the install, so a forgotten password can only be resolved by
- * deleting the app's data — which destroys every logged hour with it. Saying so
- * here, where the user is actually choosing a password, is the only mitigation
- * available. See vault note `Security` -> "Data Loss".
- */
+/** Changes the Supabase credential after verifying the current password. */
 export default function ChangePasswordScreen() {
   const { user, clearError, error: contextError } = useApp();
   const { colors: c, elevation } = useTheme();
@@ -66,7 +57,7 @@ export default function ChangePasswordScreen() {
     clearError();
 
     try {
-      await authService.changePassword(user.id, values.current_password, values.new_password);
+      await authService.changePassword(user, values.current_password, values.new_password);
       // Cleared rather than left on screen: a stale password sitting in a text
       // input is a shoulder-surfing risk, and the screen is about to unmount.
       reset();
@@ -142,20 +133,14 @@ export default function ChangePasswordScreen() {
             </View>
           ) : null}
 
-          {/*
-            Stated here rather than only on the login screen: this is the last
-            moment at which the user is choosing a password, and the consequence
-            of forgetting it is far more expensive than it looks.
-          */}
           <View style={styles.notice}>
             <View style={styles.noticeHeader}>
-              <Ionicons name="warning-outline" size={16} color={c.primaryOnSoft} />
-              <Text style={styles.noticeTitle}>There is no password reset</Text>
+              <Ionicons name="mail-outline" size={16} color={c.primaryOnSoft} />
+              <Text style={styles.noticeTitle}>Email recovery is available</Text>
             </View>
             <Text style={styles.noticeText}>
-              Your account is stored only on this device, with no email or server behind it. If
-              this password is forgotten, the only way back in is to delete the data in the app —
-              and that deletes every hour you have logged.
+              If you forget this password, use Forgot password on the sign-in screen. The reset
+              link must be opened on a device with InternTrack installed.
             </Text>
           </View>
 

@@ -34,6 +34,7 @@ export default function AuthLayout() {
       {/* Register draws its own `ScreenHeader` band, so the stack header would
           be a second title stacked directly above the first. */}
       <Stack.Screen name="register" options={{ headerShown: false }} />
+      <Stack.Screen name="forgot-password" options={{ headerShown: false }} />
     </Stack>
   );
 }

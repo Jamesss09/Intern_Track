@@ -47,6 +47,121 @@ export const getUserById = (db: SQLiteDatabase, id: number) =>
 export const getUserByEmail = (db: SQLiteDatabase, email: string) =>
   db.getFirstAsync<User>('SELECT * FROM users WHERE email = ?', [email]);
 
+export const getUserByAuthUserId = (db: SQLiteDatabase, authUserId: string) =>
+  db.getFirstAsync<User>('SELECT * FROM users WHERE auth_user_id = ?', [authUserId]);
+
+export interface AuthenticatedUserCache {
+  auth_user_id: string;
+  full_name: string;
+  email: string;
+  student_id: string | null;
+  course: string | null;
+  year_level: string | null;
+  block: string | null;
+  created_at: string;
+  updated_at: string;
+  cloud_version: number;
+  server_updated_at: string;
+}
+
+/**
+ * Creates the SQLite cache for a profile that originated in Supabase.
+ *
+ * `password_hash` remains NOT NULL for compatibility with pre-cloud installs,
+ * but new cloud accounts never authenticate against it and store an empty
+ * sentinel instead of a second password verifier.
+ */
+export const insertAuthenticatedUser = async (
+  db: SQLiteDatabase,
+  user: AuthenticatedUserCache,
+): Promise<number> => {
+  const result = await db.runAsync(
+    `INSERT INTO users (
+       full_name, email, password_hash, student_id, course, year_level, block,
+       created_at, updated_at, auth_user_id, cloud_version, server_updated_at,
+       local_updated_at, sync_status
+     ) VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?,
+               strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'synced')`,
+    user.full_name,
+    user.email,
+    user.student_id,
+    user.course,
+    user.year_level,
+    user.block,
+    user.created_at,
+    user.updated_at,
+    user.auth_user_id,
+    user.cloud_version,
+    user.server_updated_at,
+  );
+  return result.lastInsertRowId;
+};
+
+export interface PendingAuthClaim {
+  user_id: number;
+  email: string;
+  created_at: string;
+  expires_at: string;
+}
+
+/** Records a 24-hour proof that the legacy password was verified on this device. */
+export const savePendingAuthClaim = (db: SQLiteDatabase, userId: number, email: string) =>
+  db.runAsync(
+    `INSERT INTO pending_auth_claims (user_id, email, expires_at)
+       VALUES (?, ?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+1 day'))
+     ON CONFLICT(user_id) DO UPDATE SET
+       email = excluded.email,
+       created_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+       expires_at = excluded.expires_at`,
+    userId,
+    email,
+  );
+
+export const getPendingAuthClaimByEmail = (db: SQLiteDatabase, email: string) =>
+  db.getFirstAsync<PendingAuthClaim>(
+    `SELECT user_id, email, created_at, expires_at
+       FROM pending_auth_claims
+      WHERE email = ?
+        AND julianday(expires_at) > julianday('now')`,
+    [email],
+  );
+
+export const deletePendingAuthClaim = (db: SQLiteDatabase, userId: number) =>
+  db.runAsync('DELETE FROM pending_auth_claims WHERE user_id = ?', [userId]);
+
+export const deleteExpiredAuthClaims = (db: SQLiteDatabase) =>
+  db.runAsync(
+    `DELETE FROM pending_auth_claims
+      WHERE julianday(expires_at) <= julianday('now')`,
+  );
+
+/**
+ * Permanently binds one legacy row to one Supabase Auth UUID.
+ *
+ * The v6 trigger prevents changing an existing binding, and its unique index
+ * prevents one Auth identity from owning two local profiles. The guarded update
+ * keeps this safe when two auth events race.
+ */
+export const linkUserToAuth = (
+  db: SQLiteDatabase,
+  userId: number,
+  authUserId: string,
+  email: string,
+) =>
+  db.runAsync(
+    `UPDATE users
+        SET auth_user_id = ?,
+            password_hash = '',
+            updated_at = datetime('now'),
+            local_updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      WHERE id = ?
+        AND email = ?
+        AND auth_user_id IS NULL`,
+    authUserId,
+    userId,
+    email,
+  );
+
 export const updateUserProfile = (
   db: SQLiteDatabase,
   id: number,

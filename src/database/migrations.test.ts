@@ -4,14 +4,19 @@ import { LATEST_VERSION, MIGRATIONS } from './migrations';
 import {
   completeSyncMutation,
   completeSyncPull,
+  deletePendingAuthClaim,
   enqueueSyncMutation,
   failSyncMutation,
   failSyncPull,
+  getPendingAuthClaimByEmail,
   getSyncState,
+  getUserById,
+  linkUserToAuth,
   listOpenSyncConflicts,
   listReadySyncMutations,
   recordSyncConflict,
   resolveSyncConflict,
+  savePendingAuthClaim,
 } from './queries';
 
 const UUID_V4 =
@@ -349,6 +354,38 @@ describe('SQLite synchronization migration', () => {
       '2026-11-30T12:10:00.000Z',
     );
     expect(await listOpenSyncConflicts(db, 1)).toEqual([]);
+
+    db.closeForTest();
+  });
+
+  it('links a legacy profile only through a live pending Auth claim', async () => {
+    const { db } = openMigratedDatabase();
+    const authUserId = '11111111-1111-4111-8111-111111111111';
+
+    await expect(
+      getPendingAuthClaimByEmail(db, 'migration@example.com'),
+    ).resolves.toBeNull();
+
+    await savePendingAuthClaim(db, 1, 'migration@example.com');
+    await expect(
+      getPendingAuthClaimByEmail(db, 'MIGRATION@example.com'),
+    ).resolves.toMatchObject({
+      user_id: 1,
+      email: 'migration@example.com',
+    });
+
+    await expect(
+      linkUserToAuth(db, 1, authUserId, 'migration@example.com'),
+    ).resolves.toMatchObject({ changes: 1 });
+    await deletePendingAuthClaim(db, 1);
+
+    await expect(getUserById(db, 1)).resolves.toMatchObject({
+      auth_user_id: authUserId,
+      password_hash: '',
+    });
+    await expect(
+      getPendingAuthClaimByEmail(db, 'migration@example.com'),
+    ).resolves.toBeNull();
 
     db.closeForTest();
   });

@@ -1,14 +1,22 @@
 /**
- * Account use cases.
+ * Supabase Auth use cases and the SQLite identity bridge.
  *
- * Screens never touch `database/` or `utils/passwordHasher` directly; they call
- * these functions. See vault note `Project Structure` -> "`services/` — Use cases".
+ * Existing installs keep their integer local IDs and records. A legacy profile
+ * is linked only after two independent proofs: its old PBKDF2 password was
+ * verified on this device, and Supabase authenticated the same email address.
+ * The legacy hash is never uploaded and is cleared after a successful link.
  */
 
+import {
+  isAuthApiError,
+  isAuthRetryableFetchError,
+  type User as AuthUser,
+} from '@supabase/supabase-js';
 import type { User } from '@/types';
-import { getDatabase } from '@/database/database';
+import { getDatabase, withDatabaseTransaction } from '@/database/database';
 import * as queries from '@/database/queries';
-import { hashPassword, needsRehash, verifyPassword } from '@/utils/passwordHasher';
+import { supabase } from '@/lib/supabase';
+import { verifyPassword } from '@/utils/passwordHasher';
 import { computeLockout, secondsUntil } from '@/utils/rateLimiter';
 
 export interface RegisterInput {
@@ -21,53 +29,31 @@ export interface RegisterInput {
   block?: string | null;
 }
 
-/**
- * Split out so the login screen can put the fixed half in a live region and the
- * ticking half outside it. A countdown inside `accessibilityLiveRegion` is
- * re-announced every second, which for a five-minute lockout means a screen
- * reader that will not stop talking.
- */
+export type AuthActionResult =
+  | { status: 'authenticated'; user: User }
+  | { status: 'confirmation-required' };
+
+const AUTH_CALLBACK_URL = 'interntrack://auth/callback';
+const PASSWORD_RESET_URL = 'interntrack://reset-password';
 const TOO_MANY_HEAD = 'Too many attempts.';
 
-/**
- * Deliberately vague. Telling a caller "that email is already registered" is a
- * free account-enumeration oracle, and it costs nothing to avoid here.
- */
 export const AUTH_ERRORS = {
   emailTaken: 'An account with that email already exists.',
   invalidCredentials: 'Incorrect email or password.',
-  notFound: 'Account not found.',
-  /**
-   * Used for change-password, and thrown for **both** a wrong current password
-   * and a missing user row.
-   *
-   * Two paths, one message, on purpose: a distinct "account not found" would
-   * tell an attacker the row is gone. `invalidCredentials` is deliberately not
-   * reused here — it names the email, which is exactly what someone already
-   * signed in does not need to be told — but the non-enumeration property it
-   * protects is the same one, so the same rule applies.
-   */
   currentPasswordWrong: 'That is not your current password.',
   samePassword: 'Your new password must be different from the current one.',
-  /**
-   * A function, not a string, because the wait is the message. A student told
-   * only "too many attempts" has no idea whether to come back in half a minute
-   * or tomorrow, and guessing wrong means more failed attempts.
-   */
+  offlineAuth: 'Connect to the internet to sign in or manage your account.',
+  confirmationRequired:
+    'Check your email to continue. If no message arrives, use Forgot password.',
+  legacyRegistration:
+    'An account with this email already exists on this device. Sign in to securely connect it.',
+  legacyLinkRequired:
+    'This device has unlinked records for this email. Sign in with the password previously used on this device first.',
   tooManyAttemptsHead: TOO_MANY_HEAD,
   tooManyAttempts: (seconds: number) =>
     `${TOO_MANY_HEAD} Try again in ${Math.max(1, Math.ceil(seconds))}s.`,
 } as const;
 
-/**
- * Thrown instead of `invalidCredentials` once a lockout is armed.
- *
- * Carries `retryAfterSeconds` so the login screen can run a live countdown
- * instead of parsing the number back out of the sentence above — a countdown
- * that is a fixed 30 s while the text says "28s" is worse than no countdown.
- * `AppContext`'s `message()` reads `.message`, so the alert still fills from
- * context with no second error channel.
- */
 export class TooManyAttemptsError extends Error {
   readonly retryAfterSeconds: number;
 
@@ -80,105 +66,364 @@ export class TooManyAttemptsError extends Error {
 
 export const normalizeEmail = (email: string): string => email.trim().toLowerCase();
 
-export const register = async (input: RegisterInput): Promise<number> => {
-  const db = await getDatabase();
-  const email = normalizeEmail(input.email);
+const authError = (error: unknown, fallback: string): Error => {
+  if (isAuthRetryableFetchError(error)) return new Error(AUTH_ERRORS.offlineAuth);
 
-  const existing = await queries.getUserByEmail(db, email);
-  if (existing) throw new Error(AUTH_ERRORS.emailTaken);
+  if (isAuthApiError(error)) {
+    switch (error.code) {
+      case 'invalid_credentials':
+      case 'user_not_found':
+        return new Error(AUTH_ERRORS.invalidCredentials);
+      case 'email_not_confirmed':
+        return new Error(AUTH_ERRORS.confirmationRequired);
+      case 'same_password':
+        return new Error(AUTH_ERRORS.samePassword);
+      case 'over_email_send_rate_limit':
+        return new Error('Too many emails were requested. Wait a few minutes and try again.');
+      case 'over_request_rate_limit':
+        return new Error('Too many requests. Wait a few minutes and try again.');
+      case 'email_address_not_authorized':
+        return new Error('InternTrack could not send email to this address. Contact support.');
+      case 'weak_password':
+        return new Error('Use at least 8 characters with a letter and a number.');
+      case 'flow_state_expired':
+      case 'flow_state_not_found':
+      case 'bad_code_verifier':
+      case 'otp_expired':
+        return new Error('This email link has expired. Request a new one and try again.');
+      case 'session_expired':
+      case 'session_not_found':
+      case 'refresh_token_not_found':
+      case 'refresh_token_already_used':
+        return new Error('Your session has expired. Sign in again.');
+    }
+  }
 
-  return queries.insertUser(db, {
-    full_name: input.full_name.trim(),
-    email,
-    password_hash: await hashPassword(input.password),
-    student_id: input.student_id?.trim() || null,
-    course: input.course?.trim() || null,
-    year_level: input.year_level?.trim() || null,
-    block: input.block?.trim().toUpperCase() || null,
-  });
+  return new Error(fallback);
 };
 
-/** Returns the signed-in user, or throws `AUTH_ERRORS.invalidCredentials`. */
-export const login = async (email: string, password: string): Promise<User> => {
-  const db = await getDatabase();
+const profileMetadata = (
+  input: Omit<RegisterInput, 'email' | 'password'>,
+): Record<string, string | null> => ({
+  full_name: input.full_name.trim(),
+  student_id: input.student_id?.trim() || null,
+  course: input.course?.trim() || null,
+  year_level: input.year_level?.trim() || null,
+  block: input.block?.trim().toUpperCase() || null,
+});
 
-  // Checked before the hash, deliberately. `verifyPassword` is 10,000 PBKDF2
-  // iterations of real wall-clock time, and making an already-locked user sit
-  // through it before being told to stop is a denial of service we would be
-  // handing to anyone holding the phone.
+const legacyMetadata = (user: User): Record<string, string | null> =>
+  profileMetadata({
+    full_name: user.full_name,
+    student_id: user.student_id,
+    course: user.course,
+    year_level: user.year_level,
+    block: user.block,
+  });
+
+const verifyLegacyPassword = async (user: User, password: string): Promise<void> => {
+  const db = await getDatabase();
   const attempts = await queries.getAuthAttemptState(db);
   const lockedFor = secondsUntil(attempts.locked_until, new Date());
   if (lockedFor > 0) throw new TooManyAttemptsError(lockedFor);
 
-  const user = await queries.getUserByEmail(db, normalizeEmail(email));
-
-  // Hash even when the user is missing, so a wrong email and a wrong password
-  // take the same amount of time.
-  const stored = user?.password_hash ?? (await hashPassword('no-such-user'));
-  const ok = await verifyPassword(password, stored);
-
-  if (!user || !ok) {
-    // `attempts` is still accurate: nothing has written to the counter since it
-    // was read, and JS ran to completion in between.
+  const valid =
+    Boolean(user.password_hash) && (await verifyPassword(password, user.password_hash));
+  if (!valid) {
     const next = computeLockout(attempts.failed_count + 1, attempts.locked_until, new Date());
-
     await queries.recordFailedAttempt(db, next.retryAfterSeconds);
     if (next.locked) throw new TooManyAttemptsError(next.retryAfterSeconds);
-
     throw new Error(AUTH_ERRORS.invalidCredentials);
   }
 
-  // A correct password ends the streak, so the next slip starts from zero rather
-  // than inheriting a count the student has already recovered from.
   await queries.clearAuthAttempts(db);
+  await queries.savePendingAuthClaim(db, user.id, user.email);
+};
 
-  // Opportunistically upgrade hashes created with a lower iteration count.
-  if (needsRehash(user.password_hash)) {
-    await queries
-      .updateUserPasswordHash(db, user.id, await hashPassword(password))
-      .catch(() => undefined);
+interface CloudProfile {
+  full_name: string;
+  student_id: string | null;
+  course: string | null;
+  year_level: string | null;
+  block: string | null;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+const readCloudProfile = async (authUser: AuthUser): Promise<CloudProfile> => {
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('full_name, student_id, course, year_level, block, version, created_at, updated_at')
+    .eq('id', authUser.id)
+    .single();
+
+  if (error || !data) {
+    throw error ?? new Error('Your cloud profile could not be loaded.');
   }
 
-  return user;
+  return {
+    full_name: String(data.full_name),
+    student_id: typeof data.student_id === 'string' ? data.student_id : null,
+    course: typeof data.course === 'string' ? data.course : null,
+    year_level: typeof data.year_level === 'string' ? data.year_level : null,
+    block: typeof data.block === 'string' ? data.block : null,
+    version: Number(data.version),
+    created_at: String(data.created_at),
+    updated_at: String(data.updated_at),
+  };
 };
 
-export const getUserById = async (id: number): Promise<User | null> => {
+const linkPendingLegacyProfile = async (
+  authUser: AuthUser,
+  email: string,
+  local: User,
+): Promise<User> =>
+  withDatabaseTransaction(async (db) => {
+    const alreadyLinked = await queries.getUserByAuthUserId(db, authUser.id);
+    if (alreadyLinked) return alreadyLinked;
+
+    const current = await queries.getUserByEmail(db, email);
+    if (!current) throw new Error('The local profile is no longer available.');
+    if (current.auth_user_id) {
+      if (current.auth_user_id === authUser.id) return current;
+      throw new Error(AUTH_ERRORS.invalidCredentials);
+    }
+
+    const claim = await queries.getPendingAuthClaimByEmail(db, email);
+    if (!claim || claim.user_id !== local.id) {
+      throw new Error(AUTH_ERRORS.legacyLinkRequired);
+    }
+
+    const result = await queries.linkUserToAuth(db, current.id, authUser.id, email);
+    if (result.changes !== 1) {
+      const raced = await queries.getUserByAuthUserId(db, authUser.id);
+      if (raced) return raced;
+      throw new Error('The local account could not be linked safely.');
+    }
+
+    await queries.deletePendingAuthClaim(db, current.id);
+    const linked = await queries.getUserById(db, current.id);
+    if (!linked) throw new Error('The linked profile could not be loaded.');
+    return linked;
+  });
+
+const createAuthenticatedCache = async (
+  authUser: AuthUser,
+  email: string,
+  profile: CloudProfile,
+): Promise<User> =>
+  withDatabaseTransaction(async (db) => {
+    const alreadyLinked = await queries.getUserByAuthUserId(db, authUser.id);
+    if (alreadyLinked) return alreadyLinked;
+
+    // Never merge by email alone. If a legacy row appeared while the cloud
+    // profile was loading, the user must prove its old password first.
+    const sameEmail = await queries.getUserByEmail(db, email);
+    if (sameEmail) throw new Error(AUTH_ERRORS.legacyLinkRequired);
+
+    const id = await queries.insertAuthenticatedUser(db, {
+      auth_user_id: authUser.id,
+      email,
+      full_name: profile.full_name,
+      student_id: profile.student_id,
+      course: profile.course,
+      year_level: profile.year_level,
+      block: profile.block,
+      created_at: profile.created_at,
+      updated_at: profile.updated_at,
+      cloud_version: profile.version,
+      server_updated_at: profile.updated_at,
+    });
+    const created = await queries.getUserById(db, id);
+    if (!created) throw new Error('The local profile cache could not be created.');
+    return created;
+  });
+
+const hydration = new Map<string, Promise<User>>();
+
+/** Resolves an authenticated UUID to exactly one local integer profile. */
+export const hydrateAuthenticatedUser = (authUser: AuthUser): Promise<User> => {
+  const inFlight = hydration.get(authUser.id);
+  if (inFlight) return inFlight;
+
+  const task = (async () => {
+    const email = normalizeEmail(authUser.email ?? '');
+    if (!email) throw new Error('The authenticated account has no email address.');
+
+    const db = await getDatabase();
+    await queries.deleteExpiredAuthClaims(db);
+
+    const linked = await queries.getUserByAuthUserId(db, authUser.id);
+    if (linked) return linked;
+
+    const sameEmail = await queries.getUserByEmail(db, email);
+    if (sameEmail) return linkPendingLegacyProfile(authUser, email, sameEmail);
+
+    const profile = await readCloudProfile(authUser);
+    return createAuthenticatedCache(authUser, email, profile);
+  })();
+
+  hydration.set(authUser.id, task);
+  void task.finally(() => {
+    if (hydration.get(authUser.id) === task) hydration.delete(authUser.id);
+  }).catch(() => undefined);
+  return task;
+};
+
+const signUp = async (
+  email: string,
+  password: string,
+  metadata: Record<string, string | null>,
+): Promise<AuthActionResult> => {
+  const { data, error } = await supabase.auth.signUp({
+    email,
+    password,
+    options: {
+      emailRedirectTo: AUTH_CALLBACK_URL,
+      data: metadata,
+    },
+  });
+
+  if (error) throw authError(error, 'Could not create your account. Please try again.');
+  if (!data.session || !data.user) return { status: 'confirmation-required' };
+
+  return {
+    status: 'authenticated',
+    user: await hydrateAuthenticatedUser(data.user),
+  };
+};
+
+export const register = async (input: RegisterInput): Promise<AuthActionResult> => {
+  const email = normalizeEmail(input.email);
+  const existing = await queries.getUserByEmail(await getDatabase(), email);
+  if (existing) {
+    throw new Error(existing.auth_user_id ? AUTH_ERRORS.emailTaken : AUTH_ERRORS.legacyRegistration);
+  }
+
+  return signUp(email, input.password, profileMetadata(input));
+};
+
+export const login = async (emailInput: string, password: string): Promise<AuthActionResult> => {
+  const email = normalizeEmail(emailInput);
   const db = await getDatabase();
-  return queries.getUserById(db, id);
+  const local = await queries.getUserByEmail(db, email);
+
+  // A null Auth UUID identifies a pre-Supabase account. Its old password is a
+  // required part of the claim and is checked before any cloud account can be
+  // associated with the local records.
+  if (local && !local.auth_user_id) {
+    await verifyLegacyPassword(local, password);
+  }
+
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  if (!error && data.user) {
+    return {
+      status: 'authenticated',
+      user: await hydrateAuthenticatedUser(data.user),
+    };
+  }
+
+  if (isAuthApiError(error) && error.code === 'email_not_confirmed') {
+    const resent = await supabase.auth.resend({
+      type: 'signup',
+      email,
+      options: { emailRedirectTo: AUTH_CALLBACK_URL },
+    });
+    if (resent.error) {
+      throw authError(resent.error, 'Could not resend the confirmation email.');
+    }
+    return { status: 'confirmation-required' };
+  }
+
+  if (
+    local &&
+    !local.auth_user_id &&
+    isAuthApiError(error) &&
+    error.code === 'invalid_credentials'
+  ) {
+    return signUp(email, password, legacyMetadata(local));
+  }
+
+  throw authError(error, AUTH_ERRORS.invalidCredentials);
 };
 
-/**
- * Changes the signed-in user's password, after re-verifying the current one.
- *
- * There is no session token to revoke and no other device to sign out — the
- * account lives in one local database — so verifying the current password *is*
- * the entire authorisation check. Skipping it would let anyone who picks up an
- * unlocked phone lock the owner out of their own hours.
- *
- * The new hash is always built at the current iteration count, so a password
- * last set under weaker settings is silently upgraded by changing it.
- */
+export const restoreSession = async (): Promise<User | null> => {
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw authError(error, 'Your saved session could not be restored.');
+  if (!data.session?.user) return null;
+  return hydrateAuthenticatedUser(data.session.user);
+};
+
+export const getUserById = async (id: number): Promise<User | null> =>
+  queries.getUserById(await getDatabase(), id);
+
+export const logout = async (): Promise<void> => {
+  const { error } = await supabase.auth.signOut({ scope: 'local' });
+  if (error) throw authError(error, 'Could not sign out. Please try again.');
+};
+
 export const changePassword = async (
-  userId: number,
+  user: User,
   currentPassword: string,
   newPassword: string,
 ): Promise<void> => {
-  const db = await getDatabase();
-  const user = await queries.getUserById(db, userId);
+  if (currentPassword === newPassword) throw new Error(AUTH_ERRORS.samePassword);
+  if (!user.auth_user_id) throw new Error('This account is not connected to Supabase Auth.');
 
-  // Hash a decoy when the row is missing, so a deleted account costs the same
-  // wall-clock time as a wrong password and cannot be told apart by timing.
-  const stored = user?.password_hash ?? (await hashPassword('no-such-user'));
-  const currentIsValid = await verifyPassword(currentPassword, stored);
+  const verified = await supabase.auth.signInWithPassword({
+    email: user.email,
+    password: currentPassword,
+  });
+  if (verified.error || verified.data.user?.id !== user.auth_user_id) {
+    throw new Error(AUTH_ERRORS.currentPasswordWrong);
+  }
 
-  // One message for both. See `AUTH_ERRORS.currentPasswordWrong`.
-  if (!user || !currentIsValid) throw new Error(AUTH_ERRORS.currentPasswordWrong);
+  const { error } = await supabase.auth.updateUser({ password: newPassword });
+  if (error) throw authError(error, 'Could not update your password. Please try again.');
+};
 
-  // Reusing the current password is legal but pointless, and silently accepting
-  // it leaves the user believing they strengthened something they did not.
-  if (await verifyPassword(newPassword, stored)) throw new Error(AUTH_ERRORS.samePassword);
+export const requestPasswordReset = async (email: string): Promise<void> => {
+  const { error } = await supabase.auth.resetPasswordForEmail(normalizeEmail(email), {
+    redirectTo: PASSWORD_RESET_URL,
+  });
+  if (error) throw authError(error, 'Could not send the reset email. Please try again.');
+};
 
-  await queries.updateUserPasswordHash(db, user.id, await hashPassword(newPassword));
+export const setRecoveredPassword = async (password: string): Promise<void> => {
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) throw authError(error, 'Could not update your password. Please try again.');
+
+  // A recovery link creates a real session. End it after the update so a person
+  // using a shared email app still has to sign in with the password they chose.
+  const signedOut = await supabase.auth.signOut({ scope: 'local' });
+  if (signedOut.error) throw authError(signedOut.error, 'Your password changed. Sign in again.');
+};
+
+export const completeAuthRedirect = async (url: string): Promise<void> => {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    throw new Error('This email link is invalid. Request a new one and try again.');
+  }
+
+  const fragment = new URLSearchParams(parsed.hash.replace(/^#/, ''));
+  const read = (name: string) => parsed.searchParams.get(name) ?? fragment.get(name);
+  const redirectError = read('error_description') ?? read('error');
+  if (redirectError) throw new Error(redirectError);
+
+  const code = read('code');
+  if (!code) {
+    throw new Error('This email link is incomplete or has expired. Request a new one and try again.');
+  }
+
+  const flowId = read('sb_flow_id');
+  const { error } = await supabase.auth.exchangeCodeForSession(
+    code,
+    flowId ? { flowId } : undefined,
+  );
+  if (error) throw authError(error, 'This email link could not be verified.');
 };
 
 export const updateProfile = async (
@@ -202,8 +447,18 @@ export const updateProfile = async (
   });
 };
 
-/** Cascades to internships and time records. Requires a confirmation step in the UI. */
+/**
+ * Deletes the authenticated cloud account through an owner-only database
+ * function, then removes its SQLite cache. No privileged key is present in the
+ * app; the function derives the target UUID solely from `auth.uid()`.
+ */
 export const deleteAccount = async (id: number): Promise<void> => {
-  const db = await getDatabase();
-  await queries.deleteUser(db, id);
+  const { error } = await supabase.rpc('delete_own_account');
+  if (error) throw new Error('Could not delete your cloud account. Please try again.');
+
+  await queries.deleteUser(await getDatabase(), id);
+  const signedOut = await supabase.auth.signOut({ scope: 'local' });
+  if (signedOut.error && signedOut.error.code !== 'session_not_found') {
+    throw authError(signedOut.error, 'Your account was deleted, but the local session could not be cleared.');
+  }
 };

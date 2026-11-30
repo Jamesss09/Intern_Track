@@ -419,6 +419,30 @@ export const MIGRATIONS: Migration[] = [
         ON sync_conflicts(user_id, resolved_at, detected_at DESC);
     `,
   },
+
+  // v7 stores only the proof that a legacy password was successfully verified,
+  // never the password itself. The proof expires after one day and is consumed
+  // only when Supabase authenticates the same email address. This prevents an
+  // email match by itself from claiming records created before cloud Auth.
+  {
+    version: 7,
+    up: `
+      CREATE TABLE pending_auth_claims (
+        user_id    INTEGER PRIMARY KEY,
+        email      TEXT NOT NULL COLLATE NOCASE,
+        created_at TEXT NOT NULL
+          DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+        expires_at TEXT NOT NULL,
+
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+      );
+
+      CREATE UNIQUE INDEX idx_pending_auth_claims_email
+        ON pending_auth_claims(email);
+      CREATE INDEX idx_pending_auth_claims_expiry
+        ON pending_auth_claims(expires_at);
+    `,
+  },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.reduce(

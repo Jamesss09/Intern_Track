@@ -6,17 +6,18 @@
  * almost every transition is "a service call finished, now put the result in
  * state". See vault note `Architecture` -> "Decision 3".
  *
- * v1 has no session token: the app requires a login on every cold launch, so
- * there is nothing to rehydrate and no "is the stored session still valid?"
- * branch to get wrong. A remembered login is post-v1.
+ * Supabase owns the session and persists its refresh token through the app's
+ * SQLite-backed storage. Domain data remains in SQLite and is loaded only after
+ * the Auth UUID has been resolved to one local integer profile.
  */
 
-import React, { createContext, useCallback, useEffect, useMemo, useReducer } from 'react';
+import React, { createContext, useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
 import type { Internship, InternshipSummary, User } from '@/types';
 import * as authService from '@/services/authService';
 import * as avatarService from '@/services/avatarService';
 import * as internshipService from '@/services/internshipService';
 import * as timeRecordService from '@/services/timeRecordService';
+import { supabase } from '@/lib/supabase';
 
 export type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
 
@@ -51,7 +52,7 @@ type Action =
 export const appReducer = (state: AppState, action: Action): AppState => {
   switch (action.type) {
     case 'ready':
-      return { ...state, status: 'unauthenticated' };
+      return { ...state, status: 'unauthenticated', busy: false };
 
     case 'busy':
       return { ...state, busy: action.busy };
@@ -97,9 +98,11 @@ export const appReducer = (state: AppState, action: Action): AppState => {
 };
 
 export interface AppContextValue extends AppState {
-  login: (email: string, password: string) => Promise<void>;
-  register: (input: authService.RegisterInput) => Promise<void>;
-  logout: () => void;
+  login: (email: string, password: string) => Promise<'confirmation-required' | 'signed-in'>;
+  register: (
+    input: authService.RegisterInput,
+  ) => Promise<'confirmation-required' | 'signed-in'>;
+  logout: () => Promise<void>;
   saveInternship: (input: internshipService.CreateInternshipInput) => Promise<void>;
   /** Edits the active placement in place, keeping its id and its time records. */
   updateInternship: (
@@ -140,14 +143,85 @@ const message = (error: unknown): string =>
 
 export const AppProvider = ({ children }: { children: React.ReactNode }) => {
   const [state, dispatch] = useReducer(appReducer, initialState);
+  const authRequest = useRef(0);
 
-  // Opening the database here means a schema error surfaces once, at launch,
-  // instead of on whichever screen happens to query first.
+  // Open and migrate SQLite before restoring the Supabase session. Auth events
+  // are deferred out of Supabase's callback so refresh handling is never held
+  // behind database or profile work.
   useEffect(() => {
-    import('@/database/database')
-      .then(({ getDatabase }) => getDatabase())
-      .then(() => dispatch({ type: 'ready' }))
-      .catch((error) => dispatch({ type: 'error', error: message(error) }));
+    let active = true;
+    let unsubscribe: (() => void) | undefined;
+
+    const loadAuthUser = (authUser: Parameters<typeof authService.hydrateAuthenticatedUser>[0]) => {
+      const request = ++authRequest.current;
+      setTimeout(() => {
+        void authService
+          .hydrateAuthenticatedUser(authUser)
+          .then(async (user) => {
+            const internship = await internshipService.getActiveInternship(user.id);
+            if (active && request === authRequest.current) {
+              dispatch({ type: 'signedIn', user, internship });
+            }
+          })
+          .catch(async (error) => {
+            if (!active || request !== authRequest.current) return;
+            await authService.logout().catch(() => undefined);
+            dispatch({ type: 'signedOut' });
+            dispatch({ type: 'error', error: message(error) });
+          });
+      }, 0);
+    };
+
+    const bootstrap = async () => {
+      try {
+        const { getDatabase } = await import('@/database/database');
+        await getDatabase();
+      } catch (error) {
+        if (active) dispatch({ type: 'error', error: message(error) });
+        return;
+      }
+
+      const { data } = supabase.auth.onAuthStateChange((event, session) => {
+        if (!active || event === 'INITIAL_SESSION' || event === 'TOKEN_REFRESHED') return;
+
+        if (event === 'SIGNED_OUT' || !session?.user) {
+          authRequest.current += 1;
+          dispatch({ type: 'signedOut' });
+          return;
+        }
+
+        if (
+          event === 'SIGNED_IN' ||
+          event === 'PASSWORD_RECOVERY' ||
+          event === 'USER_UPDATED'
+        ) {
+          loadAuthUser(session.user);
+        }
+      });
+      unsubscribe = () => data.subscription.unsubscribe();
+
+      try {
+        const restored = await authService.restoreSession();
+        if (!active) return;
+        if (!restored) {
+          dispatch({ type: 'ready' });
+          return;
+        }
+        const internship = await internshipService.getActiveInternship(restored.id);
+        if (active) dispatch({ type: 'signedIn', user: restored, internship });
+      } catch (error) {
+        if (!active) return;
+        dispatch({ type: 'ready' });
+        dispatch({ type: 'error', error: message(error) });
+      }
+    };
+
+    void bootstrap();
+    return () => {
+      active = false;
+      authRequest.current += 1;
+      unsubscribe?.();
+    };
   }, []);
 
   const { user, internship } = state;
@@ -162,32 +236,53 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
     dispatch({ type: 'summary', summary });
   }, [user, internship]);
 
-  const login = useCallback(async (email: string, password: string) => {
+  const login = useCallback(async (
+    email: string,
+    password: string,
+  ): Promise<'confirmation-required' | 'signed-in'> => {
     dispatch({ type: 'busy', busy: true });
     try {
-      const user = await authService.login(email, password);
-      const internship = await internshipService.getActiveInternship(user.id);
-      dispatch({ type: 'signedIn', user, internship });
+      const result = await authService.login(email, password);
+      if (result.status === 'confirmation-required') {
+        dispatch({ type: 'ready' });
+        return 'confirmation-required';
+      }
+      const internship = await internshipService.getActiveInternship(result.user.id);
+      dispatch({ type: 'signedIn', user: result.user, internship });
+      return 'signed-in';
     } catch (error) {
       dispatch({ type: 'error', error: message(error) });
       throw error;
     }
   }, []);
 
-  const register = useCallback(async (input: authService.RegisterInput) => {
+  const register = useCallback(async (
+    input: authService.RegisterInput,
+  ): Promise<'confirmation-required' | 'signed-in'> => {
     dispatch({ type: 'busy', busy: true });
     try {
-      await authService.register(input);
-      const user = await authService.login(input.email, input.password);
-      dispatch({ type: 'signedIn', user, internship: null });
+      const result = await authService.register(input);
+      if (result.status === 'confirmation-required') {
+        dispatch({ type: 'ready' });
+        return 'confirmation-required';
+      }
+      dispatch({ type: 'signedIn', user: result.user, internship: null });
+      return 'signed-in';
     } catch (error) {
       dispatch({ type: 'error', error: message(error) });
       throw error;
     }
   }, []);
 
-  const logout = useCallback(() => {
-    dispatch({ type: 'signedOut' });
+  const logout = useCallback(async () => {
+    dispatch({ type: 'busy', busy: true });
+    try {
+      await authService.logout();
+      dispatch({ type: 'signedOut' });
+    } catch (error) {
+      dispatch({ type: 'error', error: message(error) });
+      throw error;
+    }
   }, []);
 
   const saveInternship = useCallback(

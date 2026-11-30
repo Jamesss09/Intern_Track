@@ -30,9 +30,18 @@ import splashIcon from '../../assets/splash-icon.png';
  * instead of silently redirecting to a login screen that cannot work.
  */
 export default function Index() {
-  const { status, error, user } = useApp();
+  const { status, error } = useApp();
   const { colors: c } = useTheme();
   const styles = useMemo(() => createStyles(c), [c]);
+
+  if (status === 'loading' && error) {
+    return (
+      <View style={styles.container}>
+        <Text style={styles.errorTitle}>Could not start InternTrack</Text>
+        <Text style={styles.caption}>{error}</Text>
+      </View>
+    );
+  }
 
   if (status === 'loading') {
     return (
@@ -58,15 +67,6 @@ export default function Index() {
             Manage your OJT hours, track your progress, and keep your records — all in one place.
           </Text>
         </View>
-      </View>
-    );
-  }
-
-  if (error && !user) {
-    return (
-      <View style={styles.container}>
-        <Text style={styles.errorTitle}>Could not open the database</Text>
-        <Text style={styles.caption}>{error}</Text>
       </View>
     );
   }
