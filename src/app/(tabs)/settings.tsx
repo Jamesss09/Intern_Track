@@ -44,7 +44,7 @@ const APP_VERSION = Constants.expoConfig?.version ?? '1.0.0';
  * does not have to read past the OJT placement to find it.
  */
 export default function SettingsScreen() {
-  const { internship, summary, deleteAccount } = useApp();
+  const { internship, summary, deleteAccount, sync, syncNow } = useApp();
   const { colors: c, elevation, mode, preference, setPreference } = useTheme();
   const styles = useMemo(() => createStyles(c), [c]);
 
@@ -194,9 +194,57 @@ export default function SettingsScreen() {
         <View style={[styles.card, elevation.sm]}>
           <Text style={styles.cardTitle}>Data &amp; account</Text>
           <Text style={styles.muted}>
-            SQLite keeps the app usable locally. Supabase protects your account and will become
-            the authoritative backup when synchronization is enabled.
+            SQLite keeps the app usable offline. Supabase is the authoritative backup and
+            synchronizes changes when a connection is available.
           </Text>
+          <ListRow
+            icon={
+              sync.status === 'synced'
+                ? 'cloud-done-outline'
+                : sync.status === 'syncing'
+                  ? 'sync-outline'
+                  : sync.status === 'offline'
+                    ? 'cloud-offline-outline'
+                    : 'warning-outline'
+            }
+            label="Cloud sync"
+            value={
+              sync.status === 'syncing'
+                ? 'Synchronizing'
+                : sync.status === 'synced'
+                  ? 'Up to date'
+                  : sync.status === 'offline'
+                    ? 'Waiting for connection'
+                    : 'Needs attention'
+            }
+          />
+          {sync.pending > 0 ? (
+            <ListRow icon="time-outline" label="Pending changes" value={String(sync.pending)} />
+          ) : null}
+          {sync.conflicts > 0 ? (
+            <>
+              <Text style={styles.muted}>
+                {sync.conflicts} cloud conflict{sync.conflicts === 1 ? '' : 's'} preserved both
+                versions. No local record was overwritten.
+              </Text>
+              <Link href="/sync-conflicts" asChild>
+                <Button
+                  label="Review conflicts"
+                  onPress={() => {}}
+                  variant="secondary"
+                  fullWidth
+                />
+              </Link>
+            </>
+          ) : null}
+          {sync.error ? <Text style={styles.muted}>{sync.error}</Text> : null}
+          <Button
+            label="Sync now"
+            onPress={() => void syncNow()}
+            loading={sync.status === 'syncing'}
+            variant="secondary"
+            fullWidth
+          />
           <Link href="/print-records" asChild>
             <Button
               label="Export OJT Record (PDF)"

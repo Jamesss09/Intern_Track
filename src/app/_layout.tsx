@@ -96,6 +96,7 @@ function ThemedStack() {
         <Stack.Screen name="reset-password" options={{ headerShown: false }} />
         <Stack.Screen name="internship-setup" options={{ headerShown: false }} />
         <Stack.Screen name="change-password" options={{ headerShown: false }} />
+        <Stack.Screen name="sync-conflicts" options={{ headerShown: false }} />
         <Stack.Screen
           name="add-record"
           options={{ headerShown: false, presentation: 'modal' }}

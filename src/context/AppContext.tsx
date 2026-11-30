@@ -11,12 +11,23 @@
  * the Auth UUID has been resolved to one local integer profile.
  */
 
-import React, { createContext, useCallback, useEffect, useMemo, useReducer, useRef } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useSyncExternalStore,
+} from 'react';
+import { AppState as NativeAppState } from 'react-native';
+import * as Network from 'expo-network';
 import type { Internship, InternshipSummary, User } from '@/types';
 import * as authService from '@/services/authService';
 import * as avatarService from '@/services/avatarService';
 import * as internshipService from '@/services/internshipService';
 import * as timeRecordService from '@/services/timeRecordService';
+import * as syncService from '@/services/syncService';
 import { supabase } from '@/lib/supabase';
 
 export type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
@@ -98,6 +109,7 @@ export const appReducer = (state: AppState, action: Action): AppState => {
 };
 
 export interface AppContextValue extends AppState {
+  sync: syncService.SyncSnapshot;
   login: (email: string, password: string) => Promise<'confirmation-required' | 'signed-in'>;
   register: (
     input: authService.RegisterInput,
@@ -132,6 +144,7 @@ export interface AppContextValue extends AppState {
   captureAvatar: () => Promise<void>;
   removeAvatar: () => Promise<void>;
   deleteAccount: () => Promise<void>;
+  syncNow: () => Promise<void>;
   refreshSummary: () => Promise<void>;
   clearError: () => void;
 }
@@ -144,6 +157,11 @@ const message = (error: unknown): string =>
 export const AppProvider = ({ children }: { children: React.ReactNode }) => {
   const [state, dispatch] = useReducer(appReducer, initialState);
   const authRequest = useRef(0);
+  const sync = useSyncExternalStore(
+    syncService.subscribeSync,
+    syncService.getSyncSnapshot,
+    syncService.getSyncSnapshot,
+  );
 
   // Open and migrate SQLite before restoring the Supabase session. Auth events
   // are deferred out of Supabase's callback so refresh handling is never held
@@ -225,6 +243,47 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
   }, []);
 
   const { user, internship } = state;
+  const stateUserId = user?.id;
+
+  useEffect(() => {
+    const userId = stateUserId ?? null;
+    syncService.setActiveSyncUser(userId);
+    if (!userId) return;
+
+    void syncService.syncNow(userId);
+    const networkSubscription = Network.addNetworkStateListener((network) => {
+      if (network.isConnected !== false && network.isInternetReachable !== false) {
+        void syncService.syncNow(userId);
+      } else {
+        void syncService.markOffline(userId);
+      }
+    });
+    const appStateSubscription = NativeAppState.addEventListener('change', (next) => {
+      if (next === 'active') void syncService.syncNow(userId);
+    });
+
+    return () => {
+      networkSubscription.remove();
+      appStateSubscription.remove();
+      syncService.setActiveSyncUser(null);
+    };
+  }, [stateUserId]);
+
+  useEffect(() => {
+    if (!stateUserId || !sync.lastSyncedAt) return;
+    let active = true;
+    void Promise.all([
+      authService.getUserById(stateUserId),
+      internshipService.getActiveInternship(stateUserId),
+    ]).then(([freshUser, freshInternship]) => {
+      if (!active) return;
+      if (freshUser) dispatch({ type: 'profile', user: freshUser });
+      dispatch({ type: 'internship', internship: freshInternship });
+    });
+    return () => {
+      active = false;
+    };
+  }, [sync.lastSyncedAt, stateUserId]);
 
   const refreshSummary = useCallback(async () => {
     if (!user || !internship) {
@@ -400,9 +459,15 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
 
   const clearError = useCallback(() => dispatch({ type: 'error', error: null }), []);
 
+  const synchronize = useCallback(
+    () => state.user ? syncService.syncNow(state.user.id) : Promise.resolve(),
+    [state.user],
+  );
+
   const value = useMemo<AppContextValue>(
     () => ({
       ...state,
+      sync,
       login,
       register,
       logout,
@@ -413,11 +478,13 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
       captureAvatar,
       removeAvatar,
       deleteAccount,
+      syncNow: synchronize,
       refreshSummary,
       clearError,
     }),
     [
       state,
+      sync,
       login,
       register,
       logout,
@@ -428,6 +495,7 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
       captureAvatar,
       removeAvatar,
       deleteAccount,
+      synchronize,
       refreshSummary,
       clearError,
     ],

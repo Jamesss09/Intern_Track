@@ -1,0 +1,209 @@
+import * as Network from 'expo-network';
+import { getDatabase, withDatabaseTransaction } from '@/database/database';
+import * as queries from '@/database/queries';
+import { supabase } from '@/lib/supabase';
+import { createTestDatabase } from '@/test/sqliteTestDatabase';
+import { getSyncSnapshot, setActiveSyncUser, syncNow } from './syncService';
+
+jest.mock('expo-network', () => ({ getNetworkStateAsync: jest.fn() }));
+jest.mock('@/database/database', () => ({
+  getDatabase: jest.fn(),
+  withDatabaseTransaction: jest.fn(),
+}));
+jest.mock('@/lib/supabase', () => ({
+  supabase: {
+    auth: { getUser: jest.fn() },
+    rpc: jest.fn(),
+    from: jest.fn(),
+    storage: { from: jest.fn() },
+  },
+}));
+jest.mock('@/services/avatarService', () => ({
+  cacheCloudAvatar: jest.fn(),
+  readAvatarBytes: jest.fn(),
+}));
+
+const AUTH_ID = '11111111-1111-4111-8111-111111111111';
+const INTERNSHIP_REMOTE_ID = '22222222-2222-4222-8222-222222222222';
+const RECORD_REMOTE_ID = '33333333-3333-4333-8333-333333333333';
+const SERVER_TIME = '2026-11-30T12:00:00.000Z';
+
+let testDb: ReturnType<typeof createTestDatabase>;
+let insertedPayloads: unknown[];
+let updateResult: { version: number; updated_at: string } | null;
+let remoteRecord: Record<string, unknown> | null;
+
+const builderFor = (table: string) => {
+  let mode: 'read' | 'insert' | 'update' = 'read';
+  const builder: Record<string, jest.Mock | ((...args: unknown[]) => PromiseLike<unknown>)> = {};
+  const chain = () => builder;
+  for (const method of ['select', 'eq', 'lte', 'gt', 'or', 'order', 'limit']) {
+    builder[method] = jest.fn(chain);
+  }
+  builder.insert = jest.fn((payload: unknown) => {
+    mode = 'insert';
+    insertedPayloads.push(payload);
+    return builder;
+  });
+  builder.update = jest.fn(() => {
+    mode = 'update';
+    return builder;
+  });
+  builder.single = jest.fn(async () => ({
+    data: { version: 1, updated_at: SERVER_TIME },
+    error: null,
+  }));
+  builder.maybeSingle = jest.fn(async () => {
+    if (mode === 'update') return { data: updateResult, error: null };
+    if (table === 'time_records') return { data: remoteRecord, error: null };
+    return { data: null, error: null };
+  });
+  builder.then = (onFulfilled: unknown, onRejected: unknown) =>
+    Promise.resolve({ data: [], error: null }).then(
+      onFulfilled as (value: unknown) => unknown,
+      onRejected as (reason: unknown) => unknown,
+    );
+  return builder;
+};
+
+const seedAccount = (recordVersion: number) => {
+  testDb.native.prepare(
+    `INSERT INTO users (
+       full_name, email, password_hash, auth_user_id, cloud_version,
+       server_updated_at, local_updated_at, sync_status
+     ) VALUES ('Sync Student', 'sync@example.com', '', ?, 1, ?, ?, 'synced')`,
+  ).run(AUTH_ID, SERVER_TIME, SERVER_TIME);
+  testDb.native.prepare(
+    `INSERT INTO internships (
+       user_id, company_name, position, required_hours, start_date, is_active,
+       remote_id, cloud_version, server_updated_at, local_updated_at, sync_status
+     ) VALUES (1, 'Acme', 'Intern', 400, '2026-11-01', 1, ?, 1, ?, ?, 'synced')`,
+  ).run(INTERNSHIP_REMOTE_ID, SERVER_TIME, SERVER_TIME);
+  testDb.native.prepare(
+    `INSERT INTO time_records (
+       internship_id, date, time_in, time_out, am_time_in, am_time_out,
+       break_minutes, total_minutes, total_hours, notes, remote_id,
+       cloud_version, server_updated_at, local_updated_at, sync_status
+     ) VALUES (1, '2026-11-30', '08:00', '12:00', '08:00', '12:00',
+               0, 240, 4, 'Local work', ?, ?, ?, ?, 'pending')`,
+  ).run(RECORD_REMOTE_ID, recordVersion, SERVER_TIME, SERVER_TIME);
+};
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  setActiveSyncUser(null);
+  testDb = createTestDatabase();
+  insertedPayloads = [];
+  updateResult = { version: 3, updated_at: SERVER_TIME };
+  remoteRecord = null;
+  jest.mocked(getDatabase).mockResolvedValue(testDb.db);
+  jest.mocked(withDatabaseTransaction).mockImplementation((task) => testDb.transaction(task));
+  jest.mocked(Network.getNetworkStateAsync).mockResolvedValue({
+    isConnected: true,
+    isInternetReachable: true,
+  } as never);
+  jest.mocked(supabase.auth.getUser).mockResolvedValue({
+    data: { user: { id: AUTH_ID } },
+    error: null,
+  } as never);
+  jest.mocked(supabase.rpc).mockResolvedValue({ data: SERVER_TIME, error: null } as never);
+  jest.mocked(supabase.from).mockImplementation((table) => builderFor(String(table)) as never);
+});
+
+afterEach(() => {
+  setActiveSyncUser(null);
+  testDb.close();
+});
+
+describe('versioned cloud synchronization', () => {
+  it('pushes a new record, clears its outbox item, and advances pull cursors', async () => {
+    seedAccount(0);
+    await queries.enqueueSyncMutation(testDb.db, {
+      userId: 1,
+      entityType: 'time_record',
+      entityLocalId: 1,
+      entityRemoteId: RECORD_REMOTE_ID,
+      expectedVersion: 0,
+    });
+    setActiveSyncUser(1);
+
+    await syncNow(1);
+
+    expect(insertedPayloads).toEqual([
+      expect.objectContaining({
+        id: RECORD_REMOTE_ID,
+        user_id: AUTH_ID,
+        internship_id: INTERNSHIP_REMOTE_ID,
+        total_minutes: 240,
+      }),
+    ]);
+    await expect(queries.countPendingSyncMutations(testDb.db, 1)).resolves.toBe(0);
+    await expect(queries.getTimeRecordByIdForSync(testDb.db, 1)).resolves.toMatchObject({
+      cloud_version: 1,
+      sync_status: 'synced',
+    });
+    await expect(queries.getSyncState(testDb.db, 1, 'time_record')).resolves.toMatchObject({
+      last_completed_at: expect.any(String),
+      last_error: null,
+    });
+    expect(getSyncSnapshot()).toMatchObject({
+      status: 'synced',
+      pending: 0,
+      conflicts: 0,
+    });
+  });
+
+  it('preserves both versions when compare-and-swap detects a cloud edit', async () => {
+    seedAccount(2);
+    remoteRecord = {
+      id: RECORD_REMOTE_ID,
+      user_id: AUTH_ID,
+      internship_id: INTERNSHIP_REMOTE_ID,
+      date: '2026-11-30',
+      time_in: '08:00',
+      time_out: '13:00',
+      am_time_in: '08:00',
+      am_time_out: '13:00',
+      pm_time_in: null,
+      pm_time_out: null,
+      break_minutes: 0,
+      total_minutes: 300,
+      notes: 'Cloud work',
+      version: 3,
+      created_at: SERVER_TIME,
+      updated_at: SERVER_TIME,
+      deleted_at: null,
+    };
+    updateResult = null;
+    await queries.enqueueSyncMutation(testDb.db, {
+      userId: 1,
+      entityType: 'time_record',
+      entityLocalId: 1,
+      entityRemoteId: RECORD_REMOTE_ID,
+      expectedVersion: 2,
+    });
+    setActiveSyncUser(1);
+
+    await syncNow(1);
+
+    await expect(queries.countPendingSyncMutations(testDb.db, 1)).resolves.toBe(0);
+    await expect(queries.getTimeRecordByIdForSync(testDb.db, 1)).resolves.toMatchObject({
+      notes: 'Local work',
+      sync_status: 'conflict',
+    });
+    const conflicts = await queries.listOpenSyncConflicts(testDb.db, 1);
+    expect(conflicts).toEqual([
+      expect.objectContaining({
+        entity_type: 'time_record',
+        remote_version: 3,
+        local_payload: expect.stringContaining('Local work'),
+        remote_payload: expect.stringContaining('Cloud work'),
+      }),
+    ]);
+    expect(getSyncSnapshot()).toMatchObject({
+      status: 'synced',
+      pending: 0,
+      conflicts: 1,
+    });
+  });
+});

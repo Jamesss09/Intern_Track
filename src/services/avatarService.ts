@@ -41,8 +41,9 @@ import { Directory, File, Paths } from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as queries from '@/database/queries';
-import { getDatabase } from '@/database/database';
+import { withDatabaseTransaction } from '@/database/database';
 import { AVATAR_COMPRESS, AVATAR_EDGE, centreSquareRect } from '@/utils/avatarImage';
+import { requestSync } from '@/services/syncScheduler';
 
 /**
  * The name is derived from the user id, not timestamped.
@@ -236,10 +237,50 @@ const saveAvatar = async (userId: number, result: ImagePicker.ImagePickerResult)
   if (!picked) return null;
 
   const prepared = await prepareSquare(picked.uri, picked.width, picked.height);
-  const name = await storePrepared(prepared, userId);
+  let name = '';
+  await withDatabaseTransaction(async (db) => {
+    const user = await queries.getUserById(db, userId);
+    if (!user?.auth_user_id) throw new Error('This profile is not connected to Supabase Auth.');
+    name = await storePrepared(prepared, userId);
+    await queries.updateUserAvatar(db, userId, name);
+    await queries.enqueueSyncMutation(db, {
+      userId,
+      entityType: 'avatar',
+      entityLocalId: userId,
+      entityRemoteId: user.auth_user_id,
+      expectedVersion: user.cloud_version,
+    });
+    await queries.enqueueSyncMutation(db, {
+      userId,
+      entityType: 'profile',
+      entityLocalId: userId,
+      entityRemoteId: user.auth_user_id,
+      expectedVersion: user.cloud_version,
+    });
+  });
+  requestSync(userId);
+  return name;
+};
 
-  const db = await getDatabase();
-  await queries.updateUserAvatar(db, userId, name);
+export const readAvatarBytes = async (name: string): Promise<ArrayBuffer> => {
+  const file = new File(avatarDirectory(), name);
+  if (!file.exists) throw new Error('The local avatar file is missing.');
+  return file.arrayBuffer();
+};
+
+/** Writes a downloaded private avatar without creating a local mutation. */
+export const cacheCloudAvatar = (userId: number, bytes: ArrayBuffer | null): string | null => {
+  const directory = avatarDirectory();
+  directory.create({ intermediates: true, idempotent: true });
+  const name = avatarFileName(userId);
+  const file = new File(directory, name);
+
+  if (bytes === null) {
+    if (file.exists) file.delete();
+    return null;
+  }
+
+  file.write(new Uint8Array(bytes));
   return name;
 };
 
@@ -256,19 +297,36 @@ const commit = async (result: ImagePicker.ImagePickerResult, userId: number): Pr
  * would leave an orphaned file that nothing points at and nothing removes.
  */
 export const removeAvatar = async (userId: number, name: string | null): Promise<void> => {
-  if (name) {
-    try {
-      const file = new File(avatarDirectory(), name);
-      if (file.exists) file.delete();
-    } catch {
-      // A picture that cannot be deleted is a storage problem, not a reason to
-      // refuse the removal. The row is cleared either way, so the student is no
-      // longer showing it.
+  await withDatabaseTransaction(async (db) => {
+    const user = await queries.getUserById(db, userId);
+    if (!user?.auth_user_id) throw new Error('This profile is not connected to Supabase Auth.');
+    if (name) {
+      try {
+        const file = new File(avatarDirectory(), name);
+        if (file.exists) file.delete();
+      } catch {
+        // A picture that cannot be deleted is a storage problem, not a reason to
+        // refuse the removal. The row is cleared either way.
+      }
     }
-  }
-
-  const db = await getDatabase();
-  await queries.updateUserAvatar(db, userId, null);
+    await queries.updateUserAvatar(db, userId, null);
+    await queries.enqueueSyncMutation(db, {
+      userId,
+      entityType: 'profile',
+      entityLocalId: userId,
+      entityRemoteId: user.auth_user_id,
+      expectedVersion: user.cloud_version,
+    });
+    await queries.enqueueSyncMutation(db, {
+      userId,
+      entityType: 'avatar',
+      entityLocalId: userId,
+      entityRemoteId: user.auth_user_id,
+      operation: 'delete',
+      expectedVersion: user.cloud_version,
+    });
+  });
+  requestSync(userId);
 };
 
 /**

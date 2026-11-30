@@ -176,7 +176,10 @@ export const updateUserProfile = (
   db.runAsync(
     `UPDATE users
         SET full_name = ?, student_id = ?, course = ?, year_level = ?, block = ?,
-            updated_at = datetime('now')
+            updated_at = datetime('now'),
+            local_updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+            sync_status = 'pending',
+            sync_error = NULL
       WHERE id = ?`,
     fields.full_name,
     fields.student_id,
@@ -203,10 +206,17 @@ export const updateUserPasswordHash = (db: SQLiteDatabase, id: number, hash: str
  * whole form to make it stick. One column, one statement, one caller.
  */
 export const updateUserAvatar = (db: SQLiteDatabase, id: number, path: string | null) =>
-  db.runAsync('UPDATE users SET avatar_path = ?, updated_at = datetime(\'now\') WHERE id = ?', [
+  db.runAsync(
+    `UPDATE users
+        SET avatar_path = ?,
+            updated_at = datetime('now'),
+            local_updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+            sync_status = 'pending',
+            sync_error = NULL
+      WHERE id = ?`,
     path,
     id,
-  ]);
+  );
 
 export const deleteUser = (db: SQLiteDatabase, id: number) =>
   db.runAsync('DELETE FROM users WHERE id = ?', [id]);
@@ -294,19 +304,43 @@ export const insertInternship = async (
 
 export const getActiveInternship = (db: SQLiteDatabase, userId: number) =>
   db.getFirstAsync<Internship>(
-    'SELECT * FROM internships WHERE user_id = ? AND is_active = 1 LIMIT 1',
+    `SELECT * FROM internships
+      WHERE user_id = ? AND is_active = 1 AND deleted_at IS NULL
+      LIMIT 1`,
     [userId],
   );
 
 export const listInternships = (db: SQLiteDatabase, userId: number) =>
   db.getAllAsync<Internship>(
-    'SELECT * FROM internships WHERE user_id = ? ORDER BY is_active DESC, start_date DESC',
+    `SELECT * FROM internships
+      WHERE user_id = ? AND deleted_at IS NULL
+      ORDER BY is_active DESC, start_date DESC`,
+    [userId],
+  );
+
+export const getInternshipByIdForSync = (db: SQLiteDatabase, id: number) =>
+  db.getFirstAsync<Internship>('SELECT * FROM internships WHERE id = ?', [id]);
+
+export const getInternshipByRemoteId = (db: SQLiteDatabase, remoteId: string) =>
+  db.getFirstAsync<Internship>('SELECT * FROM internships WHERE remote_id = ?', [remoteId]);
+
+export const listInternshipsForSync = (db: SQLiteDatabase, userId: number) =>
+  db.getAllAsync<Internship>(
+    'SELECT * FROM internships WHERE user_id = ? ORDER BY id',
     [userId],
   );
 
 /** Archive previous placements so only one is ever active. */
 export const archiveOtherInternships = (db: SQLiteDatabase, userId: number) =>
-  db.runAsync('UPDATE internships SET is_active = 0 WHERE user_id = ?', [userId]);
+  db.runAsync(
+    `UPDATE internships
+        SET is_active = 0,
+            local_updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+            sync_status = 'pending',
+            sync_error = NULL
+      WHERE user_id = ? AND is_active = 1 AND deleted_at IS NULL`,
+    [userId],
+  );
 
 export const updateInternship = (
   db: SQLiteDatabase,
@@ -322,8 +356,11 @@ export const updateInternship = (
   db.runAsync(
     `UPDATE internships
         SET company_name = ?, position = ?, required_hours = ?,
-            start_date = ?, end_date = ?
-      WHERE id = ?`,
+            start_date = ?, end_date = ?,
+            local_updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+            sync_status = 'pending',
+            sync_error = NULL
+      WHERE id = ? AND deleted_at IS NULL`,
     fields.company_name,
     fields.position,
     fields.required_hours,
@@ -332,8 +369,19 @@ export const updateInternship = (
     id,
   );
 
-export const deleteInternship = (db: SQLiteDatabase, id: number) =>
-  db.runAsync('DELETE FROM internships WHERE id = ?', [id]);
+export const deleteInternship = (db: SQLiteDatabase, id: number, deletedAt: string) =>
+  db.runAsync(
+    `UPDATE internships
+        SET is_active = 0,
+            deleted_at = ?,
+            local_updated_at = ?,
+            sync_status = 'pending',
+            sync_error = NULL
+      WHERE id = ? AND deleted_at IS NULL`,
+    deletedAt,
+    deletedAt,
+    id,
+  );
 
 // ── time records ─────────────────────────────────────────────────────────
 
@@ -364,11 +412,41 @@ export const insertTimeRecord = async (
 };
 
 export const getTimeRecordById = (db: SQLiteDatabase, id: number) =>
+  db.getFirstAsync<TimeRecord>(
+    'SELECT * FROM time_records WHERE id = ? AND deleted_at IS NULL',
+    [id],
+  );
+
+export const getTimeRecordByIdForSync = (db: SQLiteDatabase, id: number) =>
   db.getFirstAsync<TimeRecord>('SELECT * FROM time_records WHERE id = ?', [id]);
+
+export const getTimeRecordByRemoteId = (db: SQLiteDatabase, remoteId: string) =>
+  db.getFirstAsync<TimeRecord>('SELECT * FROM time_records WHERE remote_id = ?', [remoteId]);
+
+export const listTimeRecordsForSync = (db: SQLiteDatabase, userId: number) =>
+  db.getAllAsync<TimeRecord>(
+    `SELECT time_records.*
+       FROM time_records
+       JOIN internships ON internships.id = time_records.internship_id
+      WHERE internships.user_id = ?
+      ORDER BY time_records.id`,
+    [userId],
+  );
+
+export const listTimeRecordsByInternshipForSync = (
+  db: SQLiteDatabase,
+  internshipId: number,
+) =>
+  db.getAllAsync<TimeRecord>(
+    'SELECT * FROM time_records WHERE internship_id = ? ORDER BY id',
+    [internshipId],
+  );
 
 export const listTimeRecords = (db: SQLiteDatabase, internshipId: number) =>
   db.getAllAsync<TimeRecord>(
-    'SELECT * FROM time_records WHERE internship_id = ? ORDER BY date DESC, time_in DESC',
+    `SELECT * FROM time_records
+      WHERE internship_id = ? AND deleted_at IS NULL
+      ORDER BY date DESC, time_in DESC`,
     [internshipId],
   );
 
@@ -397,7 +475,7 @@ export const filterTimeRecords = (
   internshipId: number,
   filter: TimeRecordFilter,
 ) => {
-  const clauses = ['internship_id = ?'];
+  const clauses = ['internship_id = ?', 'deleted_at IS NULL'];
   const params: (string | number)[] = [internshipId];
 
   if (filter.from) {
@@ -445,8 +523,11 @@ export const updateTimeRecord = (
     `UPDATE time_records
         SET date = ?, time_in = ?, time_out = ?,
             am_time_in = ?, am_time_out = ?, pm_time_in = ?, pm_time_out = ?,
-            break_minutes = ?, total_minutes = ?, total_hours = ?, notes = ?
-      WHERE id = ?`,
+            break_minutes = ?, total_minutes = ?, total_hours = ?, notes = ?,
+            local_updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+            sync_status = 'pending',
+            sync_error = NULL
+      WHERE id = ? AND deleted_at IS NULL`,
     fields.date,
     fields.time_in,
     fields.time_out,
@@ -461,8 +542,18 @@ export const updateTimeRecord = (
     id,
   );
 
-export const deleteTimeRecord = (db: SQLiteDatabase, id: number) =>
-  db.runAsync('DELETE FROM time_records WHERE id = ?', [id]);
+export const deleteTimeRecord = (db: SQLiteDatabase, id: number, deletedAt: string) =>
+  db.runAsync(
+    `UPDATE time_records
+        SET deleted_at = ?,
+            local_updated_at = ?,
+            sync_status = 'pending',
+            sync_error = NULL
+      WHERE id = ? AND deleted_at IS NULL`,
+    deletedAt,
+    deletedAt,
+    id,
+  );
 
 /**
  * Total worked minutes and day count for an internship.
@@ -475,7 +566,7 @@ export const getHoursTotals = (db: SQLiteDatabase, internshipId: number) =>
     `SELECT COALESCE(SUM(total_minutes), 0) AS total_minutes,
             COUNT(*)                        AS day_count
        FROM time_records
-      WHERE internship_id = ?`,
+       WHERE internship_id = ? AND deleted_at IS NULL`,
     [internshipId],
   );
 
@@ -484,7 +575,7 @@ export const getDailyTotals = (db: SQLiteDatabase, internshipId: number) =>
   db.getAllAsync<{ date: string; total_minutes: number }>(
     `SELECT date, SUM(total_minutes) AS total_minutes
        FROM time_records
-      WHERE internship_id = ?
+       WHERE internship_id = ? AND deleted_at IS NULL
       GROUP BY date
       ORDER BY date DESC`,
     [internshipId],
@@ -521,6 +612,7 @@ export const listMonthRecords = (
   db.getAllAsync<TimeRecord>(
     `SELECT * FROM time_records
       WHERE internship_id = ?
+        AND deleted_at IS NULL
         AND date >= ?
         AND date <= ?
       ORDER BY date ASC, time_in ASC`,
@@ -548,6 +640,7 @@ export const listMonthsWithRecords = (db: SQLiteDatabase, internshipId: number) 
             COUNT(DISTINCT date)            AS day_count
        FROM time_records
       WHERE internship_id = ?
+        AND deleted_at IS NULL
       GROUP BY month
       ORDER BY month ASC`,
     [internshipId],
@@ -559,8 +652,9 @@ export const getMonthTotals = (db: SQLiteDatabase, internshipId: number, fromIso
     `SELECT COALESCE(SUM(total_minutes), 0) AS total_minutes,
             COUNT(DISTINCT date)            AS day_count
        FROM time_records
-      WHERE internship_id = ?
-        AND date >= ?
+       WHERE internship_id = ?
+         AND deleted_at IS NULL
+         AND date >= ?
         AND date <= ?`,
     [internshipId, fromIso, toIso],
   );
@@ -627,18 +721,30 @@ export const listReadySyncMutations = (
       ORDER BY
         CASE
           WHEN operation = 'delete' THEN
-            CASE entity_type
-              WHEN 'avatar' THEN 0
-              WHEN 'time_record' THEN 1
-              WHEN 'internship' THEN 2
-              WHEN 'profile' THEN 3
+            CASE
+              -- A never-uploaded tombstone must still be inserted in parent
+              -- order so its cloud foreign keys exist.
+              WHEN expected_version = 0 THEN
+                CASE entity_type
+                  WHEN 'profile' THEN 1
+                  WHEN 'internship' THEN 2
+                  WHEN 'time_record' THEN 3
+                  WHEN 'avatar' THEN 4
+                END
+              ELSE
+                CASE entity_type
+                  WHEN 'time_record' THEN 0
+                  WHEN 'internship' THEN 1
+                  WHEN 'profile' THEN 2
+                  WHEN 'avatar' THEN 4
+                END
             END
           ELSE
             CASE entity_type
-              WHEN 'profile' THEN 0
-              WHEN 'internship' THEN 1
-              WHEN 'time_record' THEN 2
-              WHEN 'avatar' THEN 3
+              WHEN 'avatar' THEN 0
+              WHEN 'profile' THEN 1
+              WHEN 'internship' THEN 2
+              WHEN 'time_record' THEN 3
             END
         END,
         id
@@ -811,6 +917,15 @@ export const listOpenSyncConflicts = (db: SQLiteDatabase, userId: number) =>
     [userId],
   );
 
+export const getOpenSyncConflict = (db: SQLiteDatabase, id: number, userId: number) =>
+  db.getFirstAsync<SyncConflict>(
+    `SELECT *
+       FROM sync_conflicts
+      WHERE id = ? AND user_id = ? AND resolved_at IS NULL`,
+    id,
+    userId,
+  );
+
 export const resolveSyncConflict = (
   db: SQLiteDatabase,
   id: number,
@@ -827,3 +942,291 @@ export const resolveSyncConflict = (
     id,
     userId,
   );
+
+export const getSyncQueueItem = (
+  db: SQLiteDatabase,
+  userId: number,
+  entityType: SyncEntity,
+  entityLocalId: number,
+) =>
+  db.getFirstAsync<SyncQueueItem>(
+    `SELECT * FROM sync_queue
+      WHERE user_id = ? AND entity_type = ? AND entity_local_id = ?`,
+    userId,
+    entityType,
+    entityLocalId,
+  );
+
+export const markEntitySyncStatus = (
+  db: SQLiteDatabase,
+  entityType: Exclude<SyncEntity, 'avatar'>,
+  localId: number,
+  status: User['sync_status'],
+  error: string | null,
+) => {
+  const table =
+    entityType === 'profile'
+      ? 'users'
+      : entityType === 'internship'
+        ? 'internships'
+        : 'time_records';
+  return db.runAsync(
+    `UPDATE ${table} SET sync_status = ?, sync_error = ? WHERE id = ?`,
+    status,
+    error,
+    localId,
+  );
+};
+
+export const updateEntityCloudMetadata = (
+  db: SQLiteDatabase,
+  entityType: Exclude<SyncEntity, 'avatar'>,
+  localId: number,
+  version: number,
+  serverUpdatedAt: string,
+  status: User['sync_status'] = 'synced',
+) => {
+  const table =
+    entityType === 'profile'
+      ? 'users'
+      : entityType === 'internship'
+        ? 'internships'
+        : 'time_records';
+  return db.runAsync(
+    `UPDATE ${table}
+        SET cloud_version = ?,
+            server_updated_at = ?,
+            sync_status = ?,
+            sync_error = NULL
+      WHERE id = ?`,
+    version,
+    serverUpdatedAt,
+    status,
+    localId,
+  );
+};
+
+export interface CloudProfileCache {
+  full_name: string;
+  student_id: string | null;
+  course: string | null;
+  year_level: string | null;
+  block: string | null;
+  avatar_path: string | null;
+  version: number;
+  updated_at: string;
+}
+
+export const applyCloudProfile = (
+  db: SQLiteDatabase,
+  localId: number,
+  profile: CloudProfileCache,
+  localAvatarPath: string | null,
+) =>
+  db.runAsync(
+    `UPDATE users
+        SET full_name = ?,
+            student_id = ?,
+            course = ?,
+            year_level = ?,
+            block = ?,
+            avatar_path = ?,
+            updated_at = ?,
+            cloud_version = ?,
+            server_updated_at = ?,
+            local_updated_at = ?,
+            sync_status = 'synced',
+            sync_error = NULL
+      WHERE id = ?`,
+    profile.full_name,
+    profile.student_id,
+    profile.course,
+    profile.year_level,
+    profile.block,
+    localAvatarPath,
+    profile.updated_at,
+    profile.version,
+    profile.updated_at,
+    profile.updated_at,
+    localId,
+  );
+
+export interface CloudInternshipCache {
+  id: string;
+  company_name: string;
+  position: string;
+  required_hours: number;
+  start_date: string;
+  end_date: string | null;
+  is_active: boolean;
+  version: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export const applyCloudInternship = async (
+  db: SQLiteDatabase,
+  userId: number,
+  row: CloudInternshipCache,
+): Promise<number | null> => {
+  const local = await getInternshipByRemoteId(db, row.id);
+  if (!local && row.deleted_at) return null;
+
+  if (local) {
+    await db.runAsync(
+      `UPDATE internships
+          SET company_name = ?,
+              position = ?,
+              required_hours = ?,
+              start_date = ?,
+              end_date = ?,
+              is_active = ?,
+              created_at = ?,
+              cloud_version = ?,
+              server_updated_at = ?,
+              local_updated_at = ?,
+              deleted_at = ?,
+              sync_status = 'synced',
+              sync_error = NULL
+        WHERE id = ?`,
+      row.company_name,
+      row.position,
+      row.required_hours,
+      row.start_date,
+      row.end_date,
+      row.is_active ? 1 : 0,
+      row.created_at,
+      row.version,
+      row.updated_at,
+      row.updated_at,
+      row.deleted_at,
+      local.id,
+    );
+    return local.id;
+  }
+
+  const inserted = await db.runAsync(
+    `INSERT INTO internships (
+       user_id, company_name, position, required_hours, start_date, end_date,
+       is_active, created_at, remote_id, cloud_version, server_updated_at,
+       local_updated_at, deleted_at, sync_status, sync_error
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', NULL)`,
+    userId,
+    row.company_name,
+    row.position,
+    row.required_hours,
+    row.start_date,
+    row.end_date,
+    row.is_active ? 1 : 0,
+    row.created_at,
+    row.id,
+    row.version,
+    row.updated_at,
+    row.updated_at,
+    row.deleted_at,
+  );
+  return inserted.lastInsertRowId;
+};
+
+export interface CloudTimeRecordCache {
+  id: string;
+  internship_id: string;
+  date: string;
+  time_in: string;
+  time_out: string;
+  am_time_in: string | null;
+  am_time_out: string | null;
+  pm_time_in: string | null;
+  pm_time_out: string | null;
+  break_minutes: number;
+  total_minutes: number;
+  notes: string | null;
+  version: number;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+}
+
+export const applyCloudTimeRecord = async (
+  db: SQLiteDatabase,
+  row: CloudTimeRecordCache,
+): Promise<number | null> => {
+  const local = await getTimeRecordByRemoteId(db, row.id);
+  if (!local && row.deleted_at) return null;
+
+  const internship = await getInternshipByRemoteId(db, row.internship_id);
+  if (!internship) return null;
+  const totalHours = Math.round((row.total_minutes / 60) * 100) / 100;
+
+  if (local) {
+    await db.runAsync(
+      `UPDATE time_records
+          SET date = ?,
+              time_in = ?,
+              time_out = ?,
+              am_time_in = ?,
+              am_time_out = ?,
+              pm_time_in = ?,
+              pm_time_out = ?,
+              break_minutes = ?,
+              total_minutes = ?,
+              total_hours = ?,
+              notes = ?,
+              created_at = ?,
+              cloud_version = ?,
+              server_updated_at = ?,
+              local_updated_at = ?,
+              deleted_at = ?,
+              sync_status = 'synced',
+              sync_error = NULL
+        WHERE id = ?`,
+      row.date,
+      row.time_in,
+      row.time_out,
+      row.am_time_in,
+      row.am_time_out,
+      row.pm_time_in,
+      row.pm_time_out,
+      row.break_minutes,
+      row.total_minutes,
+      totalHours,
+      row.notes,
+      row.created_at,
+      row.version,
+      row.updated_at,
+      row.updated_at,
+      row.deleted_at,
+      local.id,
+    );
+    return local.id;
+  }
+
+  const inserted = await db.runAsync(
+    `INSERT INTO time_records (
+       internship_id, date, time_in, time_out, am_time_in, am_time_out,
+       pm_time_in, pm_time_out, break_minutes, total_minutes, total_hours,
+       notes, created_at, remote_id, cloud_version, server_updated_at,
+       local_updated_at, deleted_at, sync_status, sync_error
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'synced', NULL)`,
+    internship.id,
+    row.date,
+    row.time_in,
+    row.time_out,
+    row.am_time_in,
+    row.am_time_out,
+    row.pm_time_in,
+    row.pm_time_out,
+    row.break_minutes,
+    row.total_minutes,
+    totalHours,
+    row.notes,
+    row.created_at,
+    row.id,
+    row.version,
+    row.updated_at,
+    row.updated_at,
+    row.deleted_at,
+  );
+  return inserted.lastInsertRowId;
+};

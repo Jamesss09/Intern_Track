@@ -8,7 +8,7 @@
  */
 
 import type { InternshipSummary, TimeRecord, TimeRecordFilter } from '@/types';
-import { getDatabase } from '@/database/database';
+import { getDatabase, withDatabaseTransaction } from '@/database/database';
 import * as queries from '@/database/queries';
 import {
   computeDayMinutes,
@@ -21,6 +21,7 @@ import {
 import { summarize } from '@/utils/progressCalculator';
 import { assertRecordableDate } from '@/utils/dateRestriction';
 import { endOfMonthIso, startOfMonthIso } from '@/utils/dateFormatter';
+import { requestSync } from '@/services/syncScheduler';
 
 export interface RecordInput extends DaySessions {
   internship_id: number;
@@ -106,20 +107,38 @@ const resolveDurations = (input: DaySessions & { break_minutes: number }) => {
 export const createRecord = async (input: RecordInput): Promise<number> => {
   assertRecordableDate(input.date);
 
-  const db = await getDatabase();
   const durations = resolveDurations(input);
 
-  return queries.insertTimeRecord(db, {
-    internship_id: input.internship_id,
-    date: input.date,
-    ...durations,
-    am_time_in: input.am_in,
-    am_time_out: input.am_out,
-    pm_time_in: input.pm_in,
-    pm_time_out: input.pm_out,
-    break_minutes: input.break_minutes,
-    notes: input.notes?.trim() || null,
+  const result = await withDatabaseTransaction(async (db) => {
+    const internship = await queries.getInternshipByIdForSync(db, input.internship_id);
+    if (!internship || internship.deleted_at) {
+      throw new Error('That placement is no longer available.');
+    }
+    const id = await queries.insertTimeRecord(db, {
+      internship_id: input.internship_id,
+      date: input.date,
+      ...durations,
+      am_time_in: input.am_in,
+      am_time_out: input.am_out,
+      pm_time_in: input.pm_in,
+      pm_time_out: input.pm_out,
+      break_minutes: input.break_minutes,
+      notes: input.notes?.trim() || null,
+    });
+    const created = await queries.getTimeRecordByIdForSync(db, id);
+    if (!created) throw new Error('The record could not be prepared for synchronization.');
+    await queries.markEntitySyncStatus(db, 'time_record', id, 'pending', null);
+    await queries.enqueueSyncMutation(db, {
+      userId: internship.user_id,
+      entityType: 'time_record',
+      entityLocalId: id,
+      entityRemoteId: created.remote_id,
+      expectedVersion: created.cloud_version,
+    });
+    return { id, userId: internship.user_id };
   });
+  requestSync(result.userId);
+  return result.id;
 };
 
 /**
@@ -139,16 +158,31 @@ export const updateRecord = async (id: number, input: Omit<RecordInput, 'interns
 
   const durations = resolveDurations(input);
 
-  await queries.updateTimeRecord(db, id, {
-    date: input.date,
-    ...durations,
-    am_time_in: input.am_in,
-    am_time_out: input.am_out,
-    pm_time_in: input.pm_in,
-    pm_time_out: input.pm_out,
-    break_minutes: input.break_minutes,
-    notes: input.notes?.trim() || null,
+  const userId = await withDatabaseTransaction(async (txn) => {
+    const current = await queries.getTimeRecordByIdForSync(txn, id);
+    if (!current || current.deleted_at) throw new Error('That day is no longer in the log.');
+    const internship = await queries.getInternshipByIdForSync(txn, current.internship_id);
+    if (!internship) throw new Error('That placement is no longer available.');
+    await queries.updateTimeRecord(txn, id, {
+      date: input.date,
+      ...durations,
+      am_time_in: input.am_in,
+      am_time_out: input.am_out,
+      pm_time_in: input.pm_in,
+      pm_time_out: input.pm_out,
+      break_minutes: input.break_minutes,
+      notes: input.notes?.trim() || null,
+    });
+    await queries.enqueueSyncMutation(txn, {
+      userId: internship.user_id,
+      entityType: 'time_record',
+      entityLocalId: id,
+      entityRemoteId: current.remote_id,
+      expectedVersion: current.cloud_version,
+    });
+    return internship.user_id;
   });
+  requestSync(userId);
 };
 
 export const getRecordById = async (id: number): Promise<TimeRecord | null> => {
@@ -157,8 +191,24 @@ export const getRecordById = async (id: number): Promise<TimeRecord | null> => {
 };
 
 export const deleteRecord = async (id: number): Promise<void> => {
-  const db = await getDatabase();
-  await queries.deleteTimeRecord(db, id);
+  const userId = await withDatabaseTransaction(async (db) => {
+    const record = await queries.getTimeRecordByIdForSync(db, id);
+    if (!record || record.deleted_at) return null;
+    const internship = await queries.getInternshipByIdForSync(db, record.internship_id);
+    if (!internship) throw new Error('That placement is no longer available.');
+    const deletedAt = new Date().toISOString();
+    await queries.deleteTimeRecord(db, id, deletedAt);
+    await queries.enqueueSyncMutation(db, {
+      userId: internship.user_id,
+      entityType: 'time_record',
+      entityLocalId: id,
+      entityRemoteId: record.remote_id,
+      operation: 'delete',
+      expectedVersion: record.cloud_version,
+    });
+    return internship.user_id;
+  });
+  if (userId) requestSync(userId);
 };
 
 export const listByInternship = async (internshipId: number): Promise<TimeRecord[]> => {

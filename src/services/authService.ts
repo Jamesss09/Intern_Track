@@ -18,6 +18,7 @@ import * as queries from '@/database/queries';
 import { supabase } from '@/lib/supabase';
 import { verifyPassword } from '@/utils/passwordHasher';
 import { computeLockout, secondsUntil } from '@/utils/rateLimiter';
+import { requestSync } from '@/services/syncScheduler';
 
 export interface RegisterInput {
   full_name: string;
@@ -436,15 +437,26 @@ export const updateProfile = async (
     block: string | null;
   },
 ): Promise<void> => {
-  const db = await getDatabase();
-  await queries.updateUserProfile(db, id, {
-    ...fields,
-    full_name: fields.full_name.trim(),
-    student_id: fields.student_id?.trim() || null,
-    course: fields.course?.trim() || null,
-    year_level: fields.year_level?.trim() || null,
-    block: fields.block?.trim().toUpperCase() || null,
+  await withDatabaseTransaction(async (db) => {
+    const user = await queries.getUserById(db, id);
+    if (!user?.auth_user_id) throw new Error('This profile is not connected to Supabase Auth.');
+    await queries.updateUserProfile(db, id, {
+      ...fields,
+      full_name: fields.full_name.trim(),
+      student_id: fields.student_id?.trim() || null,
+      course: fields.course?.trim() || null,
+      year_level: fields.year_level?.trim() || null,
+      block: fields.block?.trim().toUpperCase() || null,
+    });
+    await queries.enqueueSyncMutation(db, {
+      userId: id,
+      entityType: 'profile',
+      entityLocalId: id,
+      entityRemoteId: user.auth_user_id,
+      expectedVersion: user.cloud_version,
+    });
   });
+  requestSync(id);
 };
 
 /**
