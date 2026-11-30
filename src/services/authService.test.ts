@@ -45,6 +45,9 @@ jest.mock('@/lib/supabase', () => ({
     },
     from: jest.fn(),
     rpc: jest.fn(),
+    storage: {
+      from: jest.fn(),
+    },
   },
 }));
 jest.mock('@/utils/passwordHasher', () => ({
@@ -231,16 +234,39 @@ describe('session and deep-link handling', () => {
   });
 
   it('deletes only through the argument-free owner RPC before clearing SQLite', async () => {
+    const linked = user({ auth_user_id: authUser().id, password_hash: '' });
+    jest.mocked(queries.getUserById).mockResolvedValue(linked);
+    const remove = jest.fn().mockResolvedValue({ data: [], error: null });
+    jest.mocked(supabase.storage.from).mockReturnValue({ remove } as never);
     jest.mocked(supabase.rpc).mockResolvedValue({ data: null, error: null } as never);
     jest.mocked(queries.deleteUser).mockResolvedValue({} as never);
     jest.mocked(supabase.auth.signOut).mockResolvedValue({ error: null });
 
     await deleteAccount(1);
 
+    expect(supabase.storage.from).toHaveBeenCalledWith('interntrack-avatars');
+    expect(remove).toHaveBeenCalledWith([`${linked.auth_user_id}/avatar.jpg`]);
     expect(supabase.rpc).toHaveBeenCalledWith('delete_own_account');
     expect(supabase.rpc).toHaveBeenCalledTimes(1);
     expect(queries.deleteUser).toHaveBeenCalledWith(db, 1);
     expect(supabase.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
+  });
+
+  it('keeps the account when its private avatar cannot be removed safely', async () => {
+    const linked = user({ auth_user_id: authUser().id, password_hash: '' });
+    jest.mocked(queries.getUserById).mockResolvedValue(linked);
+    jest.mocked(supabase.storage.from).mockReturnValue({
+      remove: jest.fn().mockResolvedValue({
+        data: null,
+        error: new Error('storage unavailable'),
+      }),
+    } as never);
+
+    await expect(deleteAccount(1)).rejects.toThrow(
+      'Could not remove your cloud profile photo',
+    );
+    expect(supabase.rpc).not.toHaveBeenCalled();
+    expect(queries.deleteUser).not.toHaveBeenCalled();
   });
 
   it('exchanges the callback code with its matching PKCE flow', async () => {

@@ -465,10 +465,23 @@ export const updateProfile = async (
  * app; the function derives the target UUID solely from `auth.uid()`.
  */
 export const deleteAccount = async (id: number): Promise<void> => {
+  const db = await getDatabase();
+  const user = await queries.getUserById(db, id);
+  if (!user?.auth_user_id) throw new Error('This profile is not connected to Supabase Auth.');
+
+  // Storage objects are not database rows and do not cascade from auth.users.
+  // Remove the owner-scoped object while the caller's JWT is still valid.
+  const avatar = await supabase.storage
+    .from('interntrack-avatars')
+    .remove([`${user.auth_user_id}/avatar.jpg`]);
+  if (avatar.error) {
+    throw new Error('Could not remove your cloud profile photo. Please try again.');
+  }
+
   const { error } = await supabase.rpc('delete_own_account');
   if (error) throw new Error('Could not delete your cloud account. Please try again.');
 
-  await queries.deleteUser(await getDatabase(), id);
+  await queries.deleteUser(db, id);
   const signedOut = await supabase.auth.signOut({ scope: 'local' });
   if (signedOut.error && signedOut.error.code !== 'session_not_found') {
     throw authError(signedOut.error, 'Your account was deleted, but the local session could not be cleared.');

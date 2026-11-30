@@ -245,6 +245,14 @@ export default function SettingsScreen() {
             variant="secondary"
             fullWidth
           />
+          <Link href="/pilot-diagnostics" asChild>
+            <Button
+              label="Pilot diagnostics"
+              onPress={() => {}}
+              variant="secondary"
+              fullWidth
+            />
+          </Link>
           <Link href="/print-records" asChild>
             <Button
               label="Export OJT Record (PDF)"

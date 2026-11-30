@@ -12,6 +12,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppProvider } from '@/context/AppContext';
 import { ThemeProvider } from '@/context/ThemeContext';
+import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { useTheme } from '@/hooks/useTheme';
 import { fontSize, fontWeight } from '@/constants/theme';
 
@@ -50,9 +51,11 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <ThemeProvider>
-        <AppProvider>
-          <ThemedStack />
-        </AppProvider>
+        <AppErrorBoundary>
+          <AppProvider>
+            <ThemedStack />
+          </AppProvider>
+        </AppErrorBoundary>
       </ThemeProvider>
     </SafeAreaProvider>
   );
@@ -97,6 +100,7 @@ function ThemedStack() {
         <Stack.Screen name="internship-setup" options={{ headerShown: false }} />
         <Stack.Screen name="change-password" options={{ headerShown: false }} />
         <Stack.Screen name="sync-conflicts" options={{ headerShown: false }} />
+        <Stack.Screen name="pilot-diagnostics" options={{ headerShown: false }} />
         <Stack.Screen
           name="add-record"
           options={{ headerShown: false, presentation: 'modal' }}

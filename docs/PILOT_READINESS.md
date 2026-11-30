@@ -1,0 +1,145 @@
+# InternTrack Pilot Readiness
+
+This is the release gate for a supervised pilot. A checked item means it was
+verified against the same preview binary given to testers, not only in Expo Go.
+
+## 1. External configuration
+
+### Supabase Auth email
+
+- [ ] Choose an SMTP provider and a dedicated authentication sender, such as
+  `no-reply@auth.example.edu`.
+- [ ] Configure SPF, DKIM, and DMARC before sending pilot invitations.
+- [ ] In Supabase Dashboard → Authentication → SMTP Settings, enable custom SMTP
+  and enter the provider host, port, username, password, sender email, and
+  `InternTrack` sender name.
+- [ ] Keep the SMTP password in Supabase only. Never add it to `.env.local`, EAS
+  variables, source files, or the mobile app.
+- [ ] Keep email confirmation enabled.
+- [ ] Review Auth rate limits after SMTP is enabled. The hosted default service is
+  limited and only sends to project-team addresses, so it is not a pilot option.
+- [ ] Send confirmation and recovery messages to at least Gmail, Outlook, and one
+  school-managed address. Check inbox placement, link opening, and expiry.
+
+### Redirect URLs
+
+Confirm these native URLs are allowed in Supabase Auth:
+
+- `interntrack://auth/callback`
+- `interntrack://reset-password`
+
+Test both from a cold app launch and while InternTrack is already open.
+
+### EAS environments
+
+The `preview` and `production` build profiles read their matching EAS
+environments. Create these **public client values** in both environments:
+
+```text
+EXPO_PUBLIC_SUPABASE_URL
+EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+```
+
+The publishable key is intentionally embedded in the app and protected by RLS.
+Never create an EAS variable for a database password, service-role key, SMTP
+password, or `sb_secret_*` key.
+
+Verify configuration:
+
+```sh
+npx eas-cli@latest env:list --environment preview
+npx eas-cli@latest env:list --environment production
+npx expo config --type public
+```
+
+## 2. Preview build
+
+Commit all intended pilot changes first; `eas.json` rejects dirty-tree builds.
+
+```sh
+npx eas-cli@latest build --platform android --profile preview
+npx eas-cli@latest build --platform ios --profile preview
+```
+
+- Android internal distribution produces an installable APK.
+- iOS internal distribution requires each tester device to be registered and a
+  provisioning profile that includes its UDID.
+- Disable unauthenticated access to internal build URLs in Expo project settings.
+- Record the app version, native build number, commit, build URL, and tester list
+  in the pilot release notes.
+
+## 3. Real-device acceptance matrix
+
+Run on at least one current Android device and, when available, one current iOS
+device. Include a low-memory Android device if possible.
+
+### Authentication
+
+- [ ] Register a new non-team email and receive confirmation.
+- [ ] Open confirmation from a cold launch and a warm launch.
+- [ ] Sign in, force-close, reopen, and confirm session restoration.
+- [ ] Sign out and verify protected screens are unavailable.
+- [ ] Request recovery, open the link cold and warm, set a password, and sign in.
+- [ ] Change password after re-entering the current password.
+- [ ] Link a legacy SQLite account using its old password and the same cloud email.
+- [ ] Confirm a same-email cloud sign-in cannot claim legacy data without the old
+  local password.
+
+### Offline synchronization
+
+- [ ] Create and edit a placement offline.
+- [ ] Create, edit, and delete attendance offline.
+- [ ] Replace and remove a profile photo offline.
+- [ ] Force-close while offline; confirm all local changes remain.
+- [ ] Reconnect; confirm pending count reaches zero and a second device receives
+  the changes.
+- [ ] Make conflicting edits on two devices; confirm neither is overwritten and
+  both “Keep this device” and “Use cloud version” work.
+- [ ] Delete a placement with records offline; confirm tombstones remove it from
+  the second device after reconnecting.
+- [ ] Verify an expired Auth session reports the problem without deleting local
+  records.
+
+### Records and official output
+
+- [ ] Confirm progress totals match integer-minute attendance totals.
+- [ ] Export months with 28, 29, 30, and 31 days where test data is available.
+- [ ] Compare the generated PDF visually with the official TMC OJT form.
+- [ ] Confirm AM/PM values, totals, course/block, avatar behavior, and file saving.
+
+### Account lifecycle
+
+- [ ] Delete a test account only after its queued changes are synchronized.
+- [ ] Confirm the Auth user, cloud profile, placements, records, and avatar object
+  are gone.
+- [ ] Confirm the device returns to sign-in and no deleted local data is shown.
+
+## 4. Diagnostics and incident handling
+
+- Use Settings → Pilot diagnostics to run a sync check and share a privacy-safe
+  report. It excludes identity, Auth UUIDs, photos, companies, notes, and
+  attendance rows.
+- Record the report, exact local time, device model, OS version, app build, and
+  reproduction steps for every issue.
+- The global render fallback prevents an unexpected render exception from
+  becoming an unexplained blank screen and provides a session reference.
+- CI must pass tests, TypeScript, Expo lint, and Expo Doctor before a preview or
+  production build.
+- For unattended or larger pilots, configure Sentry before distribution. Create
+  the Sentry project first, run the official React Native wizard, keep
+  `SENTRY_AUTH_TOKEN` as a sensitive EAS build variable, and verify source maps
+  with a release build. Do not enable session replay until its privacy impact is
+  reviewed.
+
+## 5. Pilot exit criteria
+
+- [ ] Custom SMTP and sender-domain authentication pass.
+- [ ] EAS preview variables exist and contain only public client configuration.
+- [ ] CI is green on the pilot commit.
+- [ ] The full acceptance matrix passes on physical devices.
+- [ ] Production migration history matches the repository.
+- [ ] Remote database lint has no warnings.
+- [ ] Production dependency audit has no vulnerabilities.
+- [ ] Pilot diagnostics can be shared from the preview build.
+- [ ] A named coordinator owns tester support, incident triage, and pilot shutdown.
+

@@ -799,6 +799,11 @@ export const getSyncState = (
     entityType,
   );
 
+export const getDatabaseSchemaVersion = async (db: SQLiteDatabase): Promise<number> =>
+  (
+    await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version')
+  )?.user_version ?? 0;
+
 export const markSyncStarted = (
   db: SQLiteDatabase,
   userId: number,
