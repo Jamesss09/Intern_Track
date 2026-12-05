@@ -1,15 +1,19 @@
 import { PermissionStatus } from 'expo';
+import { Platform } from 'react-native';
 import { AndroidImportance } from 'expo-notifications';
 import * as Notifications from 'expo-notifications';
 import {
   cancelDailyReminder,
   DAILY_REMINDER_ID,
-  getDailyReminder,
+  getDailyReminderTime,
+  getReminderPermission,
   requestReminderPermission,
   scheduleDailyReminder,
+  sendTestReminder,
+  TEST_REMINDER_ID,
 } from './reminderService';
 
-jest.mock('react-native', () => ({ Platform: { OS: 'android' } }));
+jest.mock('react-native', () => ({ Platform: { OS: 'android', Version: 35 } }));
 jest.mock('expo', () => ({
   PermissionStatus: { UNDETERMINED: 'undetermined', GRANTED: 'granted' },
 }));
@@ -18,7 +22,7 @@ jest.mock('expo-notifications', () => ({
   IosAuthorizationStatus: { PROVISIONAL: 3 },
   SchedulableTriggerInputTypes: { DAILY: 'daily' },
   getAllScheduledNotificationsAsync: jest.fn(),
-  getNotificationChannelAsync: jest.fn(),
+  getNotificationChannelsAsync: jest.fn(),
   setNotificationChannelAsync: jest.fn(),
   getPermissionsAsync: jest.fn(),
   requestPermissionsAsync: jest.fn(),
@@ -28,7 +32,8 @@ jest.mock('expo-notifications', () => ({
 
 const getPermissions = jest.mocked(Notifications.getPermissionsAsync);
 const requestPermission = jest.mocked(Notifications.requestPermissionsAsync);
-const getChannel = jest.mocked(Notifications.getNotificationChannelAsync);
+const getChannels = jest.mocked(Notifications.getNotificationChannelsAsync);
+const createChannel = jest.mocked(Notifications.setNotificationChannelAsync);
 const listScheduled = jest.mocked(Notifications.getAllScheduledNotificationsAsync);
 const schedule = jest.mocked(Notifications.scheduleNotificationAsync);
 
@@ -47,12 +52,16 @@ const granted = {
 
 beforeEach(() => {
   getPermissions.mockResolvedValue(denied);
-  getChannel.mockResolvedValue(null);
+  getChannels.mockResolvedValue([]);
+  createChannel.mockResolvedValue(null);
   listScheduled.mockResolvedValue([]);
 });
 
+afterEach(() => jest.restoreAllMocks());
+
 it('starts off and reads settings without asking for permission', async () => {
-  await expect(getDailyReminder()).resolves.toEqual({ scheduledTime: null, allowed: false });
+  await expect(getDailyReminderTime()).resolves.toBeNull();
+  await expect(getReminderPermission()).resolves.toBe(false);
   expect(requestPermission).not.toHaveBeenCalled();
   expect(schedule).not.toHaveBeenCalled();
 });
@@ -61,16 +70,43 @@ it('creates the Android channel before asking for permission on enable', async (
   requestPermission.mockResolvedValueOnce(granted);
   await expect(requestReminderPermission()).resolves.toBe(true);
 
-  const createChannel = jest.mocked(Notifications.setNotificationChannelAsync);
   expect(createChannel).toHaveBeenCalledWith('ojt-reminders', expect.objectContaining({ name: 'OJT reminders' }));
   expect(createChannel.mock.invocationCallOrder[0]).toBeLessThan(requestPermission.mock.invocationCallOrder[0]);
 });
 
 it('detects a channel blocked in Android settings even when the app has permission', async () => {
   getPermissions.mockResolvedValue(granted);
-  getChannel.mockResolvedValue({ importance: AndroidImportance.NONE } as Notifications.NotificationChannel);
+  const channel = { id: 'ojt-reminders', importance: AndroidImportance.NONE } as Notifications.NotificationChannel;
+  getChannels.mockResolvedValue([channel]);
+  createChannel.mockResolvedValue(channel);
+  await expect(getReminderPermission()).resolves.toBe(false);
   await expect(requestReminderPermission()).resolves.toBe(false);
   expect(requestPermission).not.toHaveBeenCalled();
+});
+
+it('can enable a reminder even when Android cannot list the existing schedule', async () => {
+  listScheduled.mockRejectedValueOnce(new Error('Failed to fetch scheduled notifications'));
+  requestPermission.mockResolvedValueOnce(granted);
+
+  await expect(getDailyReminderTime()).rejects.toThrow('Failed to fetch scheduled notifications');
+  await expect(requestReminderPermission()).resolves.toBe(true);
+  await scheduleDailyReminder('18:00');
+  expect(schedule).toHaveBeenCalledWith(expect.objectContaining({ identifier: DAILY_REMINDER_ID }));
+});
+
+it.each([24, 26, 30])('does not request runtime notification permission on Android API %s', async (version) => {
+  jest.replaceProperty(Platform, 'Version', version);
+  await expect(requestReminderPermission()).resolves.toBe(false);
+  expect(requestPermission).not.toHaveBeenCalled();
+  expect(createChannel).toHaveBeenCalledTimes(version >= 26 ? 1 : 0);
+
+  getPermissions.mockResolvedValue(granted);
+  await expect(requestReminderPermission()).resolves.toBe(true);
+  await sendTestReminder();
+  expect(schedule).toHaveBeenCalledWith(expect.objectContaining({
+    identifier: TEST_REMINDER_ID,
+    trigger: version >= 26 ? { channelId: 'ojt-reminders' } : null,
+  }));
 });
 
 it('uses one daily request when the time changes, recovers the scheduled time, and cancels only that request', async () => {
@@ -92,8 +128,8 @@ it('uses one daily request when the time changes, recovers the scheduled time, a
     identifier: DAILY_REMINDER_ID,
     trigger: { type: 'daily', hour: 19, minute: 25, channelId: 'ojt-reminders' },
   }));
-  await expect(getDailyReminder()).resolves.toEqual({ scheduledTime: '19:25', allowed: true });
+  await expect(getDailyReminderTime()).resolves.toBe('19:25');
   await cancelDailyReminder();
   expect(cancel).toHaveBeenCalledWith(DAILY_REMINDER_ID);
-  await expect(getDailyReminder()).resolves.toEqual({ scheduledTime: null, allowed: true });
+  await expect(getDailyReminderTime()).resolves.toBeNull();
 });

@@ -12,11 +12,14 @@ const DEFAULT_TIME = '18:00';
 export function ReminderSettings() {
   const { colors } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
-  const [setting, setSetting] = useState<Awaited<ReturnType<typeof reminders.getDailyReminder>> | null>(null);
+  const [scheduledTime, setScheduledTime] = useState<string | null | undefined>(undefined);
+  const [allowed, setAllowed] = useState<boolean | null>(null);
+  const [nextReminder, setNextReminder] = useState<Date | null>(null);
   const [preferredTime, setPreferredTime] = useState(DEFAULT_TIME);
   const [triedToEnable, setTriedToEnable] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
   const working = useRef(false);
 
   const update = useCallback(async (operation: () => Promise<void>, errorMessage: string) => {
@@ -24,6 +27,7 @@ export function ReminderSettings() {
     working.current = true;
     setBusy(true);
     setError(null);
+    setStatus(null);
     try {
       await operation();
     } catch {
@@ -35,8 +39,25 @@ export function ReminderSettings() {
   }, []);
 
   const refresh = useCallback(() => update(async () => {
-    setSetting(await reminders.getDailyReminder());
-  }, 'Could not load reminders.'), [update]);
+    const [schedule, permission] = await Promise.allSettled([
+      reminders.getDailyReminderTime(),
+      reminders.getReminderPermission(),
+    ]);
+    if (schedule.status === 'fulfilled') {
+      setScheduledTime(schedule.value);
+      setNextReminder(schedule.value ? await reminders.getNextReminderDate(schedule.value).catch(() => null) : null);
+    } else {
+      setError('Could not check the saved reminder. Try again, or set a reminder below.');
+    }
+    if (permission.status === 'fulfilled') {
+      setAllowed(permission.value);
+    } else {
+      setAllowed(null);
+      if (schedule.status === 'fulfilled') {
+        setError('Could not check notification permissions. Try again or open device settings.');
+      }
+    }
+  }, 'Could not check reminders. Try again.'), [update]);
 
   useFocusEffect(useCallback(() => {
     void refresh();
@@ -46,24 +67,29 @@ export function ReminderSettings() {
     return () => subscription.remove();
   }, [refresh]));
 
-  const scheduledTime = setting?.scheduledTime ?? null;
   const time = scheduledTime ?? preferredTime;
-  const blocked = setting && !setting.allowed && (scheduledTime !== null || triedToEnable);
+  const blocked = allowed === false && (!!scheduledTime || triedToEnable);
 
   const toggle = (enabled: boolean) => update(async () => {
     if (!enabled) {
       await reminders.cancelDailyReminder();
       setPreferredTime(time);
       setTriedToEnable(false);
-      setSetting((current) => current && { ...current, scheduledTime: null });
+      setScheduledTime(null);
+      setNextReminder(null);
       return;
     }
 
     setTriedToEnable(true);
-    const allowed = await reminders.requestReminderPermission();
-    if (allowed) await reminders.scheduleDailyReminder(time);
-    setSetting({ scheduledTime: allowed ? time : null, allowed });
-  }, enabled ? 'Could not turn on the reminder. Try again.' : 'Could not turn off the reminder. Try again.');
+    const permission = await reminders.requestReminderPermission();
+    setAllowed(permission);
+    if (!permission) return;
+    await reminders.scheduleDailyReminder(time);
+    setScheduledTime(time);
+    setNextReminder(await reminders.getNextReminderDate(time).catch(() => null));
+  }, enabled
+    ? 'Could not schedule a reminder on this device. Try turning it on again.'
+    : 'Could not turn off the reminder. Try again.');
 
   const changeTime = (nextTime: string | null) => {
     if (!nextTime || nextTime === time) return;
@@ -73,7 +99,8 @@ export function ReminderSettings() {
     }
     void update(async () => {
       await reminders.scheduleDailyReminder(nextTime);
-      setSetting((current) => current && { ...current, scheduledTime: nextTime });
+      setScheduledTime(nextTime);
+      setNextReminder(await reminders.getNextReminderDate(nextTime).catch(() => null));
     }, 'Could not change the reminder time. Try again.');
   };
 
@@ -84,20 +111,49 @@ export function ReminderSettings() {
           <Text style={styles.label}>Remind me to log my OJT hours</Text>
           <Text style={styles.muted}>A daily notification on this device, even offline.</Text>
         </View>
-        <Switch
-          accessibilityLabel="Remind me to log my OJT hours"
-          value={scheduledTime !== null}
-          disabled={busy || !setting}
-          onValueChange={(enabled) => void toggle(enabled)}
-          trackColor={{ false: colors.border, true: colors.primary }}
-        />
+        {scheduledTime !== undefined ? (
+          <Switch
+            accessibilityLabel="Remind me to log my OJT hours"
+            value={scheduledTime !== null}
+            disabled={busy}
+            onValueChange={(enabled) => void toggle(enabled)}
+            trackColor={{ false: colors.border, true: colors.primary }}
+          />
+        ) : null}
       </View>
-      <TimePickerField label="Reminder time" value={time} onChange={changeTime} disabled={busy || !setting} />
-      {blocked ? (
+      <TimePickerField label="Reminder time" value={time} onChange={changeTime} disabled={busy} />
+      {scheduledTime === undefined ? (
+        <Button label="Turn on reminder" disabled={busy} onPress={() => void toggle(true)} />
+      ) : null}
+      {scheduledTime && allowed === true ? (
         <>
-          <Text style={styles.muted} accessibilityLiveRegion="polite">
-            Notifications are blocked. Allow them in your device settings.
-          </Text>
+          {nextReminder ? (
+            <Text style={styles.muted}>
+              Next reminder: {nextReminder.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}
+            </Text>
+          ) : null}
+          <Button
+            label="Send test notification"
+            variant="secondary"
+            disabled={busy}
+            onPress={() => void update(async () => {
+              if (!(await reminders.getReminderPermission())) {
+                setAllowed(false);
+                return;
+              }
+              await reminders.sendTestReminder();
+              setStatus('Test sent. Check your notifications.');
+            }, 'Could not send a test notification. Try again.')}
+          />
+        </>
+      ) : null}
+      {blocked || (allowed === null && error) ? (
+        <>
+          {blocked ? (
+            <Text style={styles.muted} accessibilityLiveRegion="polite">
+              Notifications are blocked. Allow them in your device settings.
+            </Text>
+          ) : null}
           <Button
             label="Open device settings"
             variant="secondary"
@@ -108,9 +164,13 @@ export function ReminderSettings() {
       {error ? (
         <>
           <Text style={styles.muted} accessibilityLiveRegion="polite">{error}</Text>
-          {!setting ? <Button label="Try again" variant="secondary" onPress={() => void refresh()} /> : null}
+          <Button label="Try again" variant="secondary" disabled={busy} onPress={() => void refresh()} />
+          {scheduledTime === undefined ? (
+            <Button label="Turn off any scheduled reminder" variant="ghost" disabled={busy} onPress={() => void toggle(false)} />
+          ) : null}
         </>
       ) : null}
+      {status ? <Text style={styles.muted} accessibilityLiveRegion="polite">{status}</Text> : null}
     </>
   );
 }

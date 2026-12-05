@@ -2,7 +2,9 @@ import { useEffect } from 'react';
 import { router, useRootNavigationState, useSegments } from 'expo-router';
 import * as Notifications from 'expo-notifications';
 import { useApp } from '@/hooks/useApp';
-import { DAILY_REMINDER_ID } from '@/services/reminderService';
+import { DAILY_REMINDER_ID, TEST_REMINDER_ID } from '@/services/reminderService';
+
+const isReminder = (identifier: string) => identifier === DAILY_REMINDER_ID || identifier === TEST_REMINDER_ID;
 
 export function ReminderNavigation() {
   const { status } = useApp();
@@ -13,7 +15,7 @@ export function ReminderNavigation() {
   useEffect(() => {
     Notifications.setNotificationHandler({
       handleNotification: async (notification) => {
-        const reminder = notification.request.identifier === DAILY_REMINDER_ID;
+        const reminder = isReminder(notification.request.identifier);
         return {
           shouldShowBanner: reminder,
           shouldShowList: reminder,
@@ -29,7 +31,7 @@ export function ReminderNavigation() {
     if (!navigation?.key || status !== 'authenticated' || !route || route === '(auth)') return;
     if (
       response?.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER ||
-      response.notification.request.identifier !== DAILY_REMINDER_ID
+      !isReminder(response.notification.request.identifier)
     ) return;
 
     // Wait for the initial sign-in redirect to settle so Back returns to the app.

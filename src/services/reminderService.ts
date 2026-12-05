@@ -3,63 +3,80 @@ import { AndroidImportance, IosAuthorizationStatus } from 'expo-notifications';
 import * as Notifications from 'expo-notifications';
 
 export const DAILY_REMINDER_ID = 'daily-ojt-reminder';
+export const TEST_REMINDER_ID = 'test-ojt-reminder';
 const CHANNEL_ID = 'ojt-reminders';
 const REMINDER_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+const usesAndroidChannels = () => Platform.OS === 'android' && Number(Platform.Version) >= 26;
 
 const allowsNotifications = (permissions: Notifications.NotificationPermissionsStatus) =>
   permissions.granted || permissions.ios?.status === IosAuthorizationStatus.PROVISIONAL;
 
-const channelAllowsNotifications = async () => {
-  if (Platform.OS !== 'android') return true;
-  const channel = await Notifications.getNotificationChannelAsync(CHANNEL_ID);
-  return channel?.importance !== AndroidImportance.NONE;
+export const getDailyReminderTime = async () => {
+  const requests = await Notifications.getAllScheduledNotificationsAsync();
+  const time = requests.find(({ identifier }) => identifier === DAILY_REMINDER_ID)?.content.data?.time;
+  return typeof time === 'string' && REMINDER_TIME.test(time) ? time : null;
 };
 
-export const getDailyReminder = async () => {
-  const [requests, permissions, channelAllowed] = await Promise.all([
-    Notifications.getAllScheduledNotificationsAsync(),
-    Notifications.getPermissionsAsync(),
-    channelAllowsNotifications(),
-  ]);
-  const time = requests.find(({ identifier }) => identifier === DAILY_REMINDER_ID)?.content.data?.time;
-  return {
-    scheduledTime: typeof time === 'string' && REMINDER_TIME.test(time) ? time : null,
-    allowed: allowsNotifications(permissions) && channelAllowed,
-  };
+const deliveryAllowed = async (permissions: Notifications.NotificationPermissionsStatus) => {
+  if (!allowsNotifications(permissions)) return false;
+  if (!usesAndroidChannels()) return true;
+  const channels = await Notifications.getNotificationChannelsAsync();
+  return channels?.find(({ id }) => id === CHANNEL_ID)?.importance !== AndroidImportance.NONE;
 };
+
+export const getReminderPermission = async () => deliveryAllowed(await Notifications.getPermissionsAsync());
 
 export const requestReminderPermission = async () => {
-  if (Platform.OS === 'android') {
+  let channel: Notifications.NotificationChannel | null = null;
+  if (usesAndroidChannels()) {
     // Android 13+ needs a channel before the permission prompt.
-    await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
+    channel = await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
       name: 'OJT reminders',
       importance: AndroidImportance.DEFAULT,
     });
   }
 
   let permissions = await Notifications.getPermissionsAsync();
-  if (!allowsNotifications(permissions) && permissions.canAskAgain) {
+  const hasRuntimePrompt = Platform.OS !== 'android' || Number(Platform.Version) >= 33;
+  if (hasRuntimePrompt && !allowsNotifications(permissions) && permissions.canAskAgain) {
     permissions = await Notifications.requestPermissionsAsync({
       ios: { allowAlert: true, allowSound: true },
     });
   }
-  return allowsNotifications(permissions) && await channelAllowsNotifications();
+  return allowsNotifications(permissions) && channel?.importance !== AndroidImportance.NONE;
+};
+
+const dailyTrigger = (time: string): Notifications.DailyTriggerInput => {
+  if (!REMINDER_TIME.test(time)) throw new Error('Choose a valid reminder time.');
+  const [hour, minute] = time.split(':').map(Number);
+  return {
+    type: Notifications.SchedulableTriggerInputTypes.DAILY,
+    channelId: usesAndroidChannels() ? CHANNEL_ID : undefined,
+    hour,
+    minute,
+  };
+};
+
+export const getNextReminderDate = async (time: string) => {
+  const next = await Notifications.getNextTriggerDateAsync(dailyTrigger(time));
+  return next === null ? null : new Date(next);
 };
 
 export const scheduleDailyReminder = async (time: string) => {
-  if (!REMINDER_TIME.test(time)) throw new Error('Choose a valid reminder time.');
-  const [hour, minute] = time.split(':').map(Number);
   // The same identifier replaces the pending request when the time changes.
   await Notifications.scheduleNotificationAsync({
     identifier: DAILY_REMINDER_ID,
     content: { title: 'InternTrack', body: 'Time to log your OJT hours.', sound: 'default', data: { time } },
-    trigger: {
-      type: Notifications.SchedulableTriggerInputTypes.DAILY,
-      channelId: CHANNEL_ID,
-      hour,
-      minute,
-    },
+    trigger: dailyTrigger(time),
   });
 };
 
 export const cancelDailyReminder = () => Notifications.cancelScheduledNotificationAsync(DAILY_REMINDER_ID);
+
+export const sendTestReminder = () =>
+  Notifications.scheduleNotificationAsync({
+    identifier: TEST_REMINDER_ID,
+    content: { title: 'InternTrack reminder test', body: 'Tap to open Log a Day.', sound: 'default' },
+    trigger: usesAndroidChannels() ? { channelId: CHANNEL_ID } : null,
+  });
