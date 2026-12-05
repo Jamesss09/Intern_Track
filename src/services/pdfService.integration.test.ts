@@ -6,7 +6,7 @@ import { Asset } from 'expo-asset';
 import { Directory, File } from 'expo-file-system';
 import * as queries from '@/database/queries';
 import { createTestDatabase } from '@/test/sqliteTestDatabase';
-import { createRecordPdfGenerator, printPdf, savePdf, TmcMonthEmptyError } from './pdfService';
+import { createRecordPdfGenerator, previewPdf, printPdf, savePdf, TmcMonthEmptyError } from './pdfService';
 
 jest.mock('react-native', () => ({ Platform: { OS: 'android' } }));
 jest.mock('expo-print', () => ({
@@ -16,7 +16,8 @@ jest.mock('expo-print', () => ({
 jest.mock('expo-asset', () => ({ Asset: { fromModule: jest.fn() } }));
 jest.mock('expo-file-system', () => ({
   File: jest.fn(),
-  Directory: { pickDirectoryAsync: jest.fn() },
+  Directory: Object.assign(jest.fn(), { pickDirectoryAsync: jest.fn() }),
+  Paths: { cache: 'file:///cache' },
 }));
 jest.mock('../../assets/OJT-Daily-Time-Record-Template.pdf', () => 1);
 
@@ -135,6 +136,23 @@ it('does not print a blank form for the wrong month or reuse it for the detailed
   expect(Print.printToFileAsync).toHaveBeenCalledWith(expect.objectContaining({
     html: expect.stringContaining('<td class="right">4:25</td>'),
   }));
+});
+
+it('opens the generated official PDF locally and falls back to Android print preview without a PDF viewer', async () => {
+  const generate = createRecordPdfGenerator();
+  const official = await generate(database.db, userId, placementId, month);
+  const write = jest.fn().mockResolvedValue(undefined);
+  const preview = jest.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('No PDF viewer'));
+  jest.mocked(Directory).mockImplementation(() => ({ create: jest.fn() }) as unknown as Directory);
+  jest.mocked(File).mockReturnValue({ write, preview } as unknown as File);
+
+  await previewPdf(official);
+  expect(write).toHaveBeenCalledWith(official.base64, { encoding: 'base64' });
+  expect(preview).toHaveBeenCalledWith({ mimeType: 'application/pdf' });
+  expect(Print.printAsync).not.toHaveBeenCalled();
+
+  await previewPdf(official);
+  expect(Print.printAsync).toHaveBeenCalledWith({ uri: `data:application/pdf;base64,${official.base64}` });
 });
 
 it('saves and prints the selected December form after generating November', async () => {

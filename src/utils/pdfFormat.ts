@@ -12,7 +12,7 @@ export type RecordPdfFormat = 'tmc' | 'detail';
 export interface RecordPdfFormatCopy {
   selectorLabel: string;
   selectorHint: string;
-  createLabel: string;
+  previewLabel: string;
   saveLabel: string;
   printLabel: string;
 }
@@ -64,14 +64,14 @@ export const RECORD_PDF_FORMAT_COPY: Record<RecordPdfFormat, RecordPdfFormatCopy
   tmc: {
     selectorLabel: 'Official OJT Form',
     selectorHint: 'Matches the school form, one month per sheet, for the supervisor to sign',
-    createLabel: 'Create Official OJT Form',
+    previewLabel: 'Preview Official OJT Form',
     saveLabel: 'Save Official OJT Form',
     printLabel: 'Print Official OJT Form',
   },
   detail: {
     selectorLabel: 'Detailed Log',
     selectorHint: 'Every logged day, including breaks, totals, and placement progress',
-    createLabel: 'Create Detailed Log',
+    previewLabel: 'Preview Detailed Log',
     saveLabel: 'Save Detailed Log',
     printLabel: 'Print Detailed Log',
   },

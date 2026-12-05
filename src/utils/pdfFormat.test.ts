@@ -15,7 +15,7 @@ describe('RECORD_PDF_FORMAT_COPY', () => {
       const copy = RECORD_PDF_FORMAT_COPY[format];
 
       expect(copy.selectorLabel).toBe(documentName);
-      expect(copy.createLabel).toContain(documentName);
+      expect(copy.previewLabel).toContain(documentName);
       expect(copy.saveLabel).toContain(documentName);
       expect(copy.printLabel).toContain(documentName);
     },

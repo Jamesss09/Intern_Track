@@ -141,6 +141,26 @@ export const createRecordPdfGenerator = () => {
 export const printPdf = ({ base64 }: GeneratedRecord): Promise<void> =>
   Print.printAsync({ uri: `data:application/pdf;base64,${base64}` });
 
+/** Open the exact generated PDF. Android without a PDF viewer can use print preview. */
+export const previewPdf = async (generated: GeneratedRecord): Promise<void> => {
+  const directory = new Directory(Paths.cache, 'ojt-previews');
+  directory.create({ intermediates: true, idempotent: true });
+  const file = new File(directory, `${safeFileStem(generated.fileName)}-${Date.now()}.pdf`);
+  await file.write(generated.base64, { encoding: 'base64' });
+  try {
+    await file.preview({ mimeType: 'application/pdf' });
+  } catch {
+    if (Platform.OS !== 'android') {
+      throw new Error('This device could not open the PDF preview. You can still save the form.');
+    }
+    try {
+      await printPdf(generated);
+    } catch {
+      throw new Error('This device could not open the PDF preview. You can still save the form.');
+    }
+  }
+};
+
 export interface SavedFile {
   uri: string;
   name: string;
@@ -213,7 +233,7 @@ export const savePdf = async (base64: string, desiredName: string): Promise<Save
     status: 'saved',
     file: {
       uri: destination.uri,
-      name,
+      name: destination.name || name,
       location: android ? `In ${directory.name}` : 'In Files under On My iPhone › InternTrack › exports',
     },
   };

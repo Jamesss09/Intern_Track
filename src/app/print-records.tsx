@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Link, router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { BottomSheet } from '@/components/BottomSheet';
 import { Button } from '@/components/FormField';
 import { EmptyState } from '@/components/EmptyState';
 import { ListRow } from '@/components/ListRow';
+import { LoadingSkeleton } from '@/components/LoadingSkeleton';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { useApp } from '@/hooks/useApp';
 import { useTheme } from '@/hooks/useTheme';
@@ -26,7 +27,7 @@ import {
 } from '@/utils/pdfFormat';
 import { contentWidth, fontSize, fontWeight, radius, spacing, HIT_SIZE } from '@/constants/theme';
 
-type Action = 'generate' | 'save' | 'print';
+type Action = 'preview' | 'save' | 'print';
 type Load<T> = { data: T } | { error: true } | null;
 
 const formats: RecordPdfFormat[] = ['tmc', 'detail'];
@@ -72,7 +73,7 @@ export default function PrintRecordsScreen() {
       <ScreenHeader title="Print / Save OJT" onBack={() => router.back()} />
       <ScrollView contentContainerStyle={styles.container}>
         {status === 'loading' || (user && !placements && !loadFailed) ? (
-          <ActivityIndicator color={colors.primary} accessibilityLabel="Loading placements" />
+          <LoadingSkeleton label="Loading OJT placements" />
         ) : !user ? (
           <EmptyState title="Sign in to export" message="Open your account to see the records saved on this device." />
         ) : loadFailed ? (
@@ -153,13 +154,7 @@ function PlacementExport({ user, placement, initialMonth, lastSyncedAt, busy, se
   const [picker, setPicker] = useState<'months' | 'attendance' | null>(null);
   const exporting = useRef(false);
   const [generatePdf] = useState(pdfService.createRecordPdfGenerator);
-  const [result, setResult] = useState<{
-    records: TimeRecord[];
-    documentKey: string;
-    pages: number;
-    count: number;
-    minutes: number;
-  } | null>(null);
+  const [savedFile, setSavedFile] = useState<pdfService.SavedFile | null>(null);
 
   useEffect(() => {
     if (focused && format === 'tmc') pdfService.preloadOfficialTemplate();
@@ -172,7 +167,6 @@ function PlacementExport({ user, placement, initialMonth, lastSyncedAt, busy, se
       (records) => {
         if (!active) return;
         setLoad({ data: records });
-        setResult(null);
       },
       () => { if (active) setLoad({ error: true }); },
     );
@@ -204,8 +198,6 @@ function PlacementExport({ user, placement, initialMonth, lastSyncedAt, busy, se
   const days = new Set(included.map((record) => record.date)).size;
   const summary = summarize(placement.required_hours, minutes, days);
   const document = resolveRecordPdfSelection(format, month);
-  const documentKey = format === 'tmc' ? month : format;
-  const ready = result?.records === records && result.documentKey === documentKey ? result : null;
   const emptyMonth = format === 'tmc' && included.length === 0 && months.size > 0;
   const copy = RECORD_PDF_FORMAT_COPY[format];
   const previousMonth = shiftMonthIso(month, -1);
@@ -213,7 +205,6 @@ function PlacementExport({ user, placement, initialMonth, lastSyncedAt, busy, se
 
   const selectMonth = (value: string) => {
     setChosenMonth(value);
-    setResult(null);
     setPicker(null);
   };
 
@@ -223,22 +214,13 @@ function PlacementExport({ user, placement, initialMonth, lastSyncedAt, busy, se
     setBusy(action);
     try {
       const generated = await generatePdf(await getDatabase(), user.id, placementId, document);
-      setResult({
-        records,
-        documentKey,
-        pages: generated.numberOfPages,
-        count: generated.recordCount,
-        minutes: generated.totalMinutes,
-      });
-
-      if (action === 'print') {
+      if (action === 'preview') {
+        await pdfService.previewPdf(generated);
+      } else if (action === 'print') {
         await pdfService.printPdf(generated);
       } else if (action === 'save') {
         const outcome = await pdfService.savePdf(generated.base64, generated.fileName);
-        if (outcome.status === 'saved') {
-          const { name, location } = outcome.file;
-          Alert.alert('PDF saved', `${name}\n\n${location}`);
-        }
+        if (outcome.status === 'saved') setSavedFile(outcome.file);
       }
     } catch (error) {
       if (error instanceof pdfService.TmcMonthEmptyError) {
@@ -247,7 +229,7 @@ function PlacementExport({ user, placement, initialMonth, lastSyncedAt, busy, se
         setRetry((value) => value + 1);
         Alert.alert('Attendance changed', error.message);
       } else {
-        const title = { generate: 'Could not create the PDF', save: 'Could not save the PDF', print: 'Could not print' };
+        const title = { preview: 'Could not preview the PDF', save: 'Could not save the PDF', print: 'Could not print' };
         Alert.alert(title[action], error instanceof Error ? error.message : 'Please try again.');
       }
     } finally {
@@ -257,12 +239,7 @@ function PlacementExport({ user, placement, initialMonth, lastSyncedAt, busy, se
   };
 
   if (!load) {
-    return (
-      <View style={styles.card}>
-        <ActivityIndicator color={colors.primary} />
-        <Text style={styles.muted} accessibilityLiveRegion="polite">Loading attendance from this device…</Text>
-      </View>
-    );
+    return <LoadingSkeleton label="Loading saved attendance" />;
   }
 
   if ('error' in load) {
@@ -288,7 +265,7 @@ function PlacementExport({ user, placement, initialMonth, lastSyncedAt, busy, se
           {formats.map((option) => (
             <Pressable
               key={option}
-              onPress={() => { setFormat(option); setResult(null); }}
+              onPress={() => setFormat(option)}
               disabled={busy !== null}
               accessibilityRole="radio"
               accessibilityState={{ selected: option === format, disabled: busy !== null }}
@@ -349,16 +326,6 @@ function PlacementExport({ user, placement, initialMonth, lastSyncedAt, busy, se
         </Text>
       </View>
 
-      {ready ? (
-        <View style={[styles.card, elevation.sm]} accessibilityLiveRegion="polite">
-          <Text style={styles.cardTitle}>PDF ready</Text>
-          <Text style={styles.muted}>
-            {ready.pages} {ready.pages === 1 ? 'page' : 'pages'} · {dayLabel(ready.count)} ·{' '}
-            {formatDuration(ready.minutes)} hrs
-          </Text>
-        </View>
-      ) : null}
-
       <View style={styles.actions}>
         <View style={styles.summary} accessibilityLiveRegion="polite">
           <Text style={styles.cardTitle}>{format === 'tmc' ? monthLabel(month) : 'Entire placement'}</Text>
@@ -370,11 +337,11 @@ function PlacementExport({ user, placement, initialMonth, lastSyncedAt, busy, se
         </View>
         {busy ? (
           <Text style={styles.muted} accessibilityLiveRegion="polite">
-            {busy === 'print' ? 'Preparing print preview…' : busy === 'save' ? 'Preparing to save…' : 'Creating PDF…'}
+            {busy === 'print' ? 'Preparing print preview…' : busy === 'save' ? 'Preparing to save…' : 'Preparing PDF preview…'}
           </Text>
         ) : null}
-        <Button label={copy.createLabel} onPress={() => void exportDocument('generate')} loading={busy === 'generate'}
-          disabled={busy !== null || emptyMonth} fullWidth accessibilityHint="Creates a PDF from your saved attendance" />
+        <Button label={copy.previewLabel} onPress={() => void exportDocument('preview')} loading={busy === 'preview'}
+          disabled={busy !== null || emptyMonth} fullWidth accessibilityHint="Opens a PDF preview from your saved attendance" />
         <Button label={copy.saveLabel} onPress={() => void exportDocument('save')} loading={busy === 'save'}
           disabled={busy !== null || emptyMonth} variant="secondary" fullWidth
           accessibilityHint={Platform.OS === 'android' ? 'Choose a folder for the PDF' : 'Save the PDF in the Files app'} />
@@ -400,6 +367,17 @@ function PlacementExport({ user, placement, initialMonth, lastSyncedAt, busy, se
           <ListRow key={record.id} icon="calendar-outline" label={formatDateLong(record.date)}
             value={`${formatDuration(record.total_minutes)} hrs`} />
         )) : null}
+      </BottomSheet>
+
+      <BottomSheet visible={savedFile !== null} onClose={() => setSavedFile(null)} title="PDF saved">
+        {savedFile ? (
+          <View style={styles.savedDetails}>
+            <Ionicons name="checkmark-circle-outline" size={32} color={colors.success} />
+            <Text style={styles.cardTitle} selectable>{savedFile.name}</Text>
+            <Text style={styles.muted}>{savedFile.location}</Text>
+            <Button label="Done" onPress={() => setSavedFile(null)} fullWidth />
+          </View>
+        ) : null}
       </BottomSheet>
     </>
   );
@@ -472,4 +450,5 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
     monthLabel: { flex: 1, textAlign: 'center', fontSize: fontSize.md, fontWeight: fontWeight.bold, color: c.text },
     actions: { gap: spacing.md },
     summary: { gap: spacing.xs },
+    savedDetails: { gap: spacing.md },
   });
