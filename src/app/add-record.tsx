@@ -16,6 +16,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useApp } from '@/hooks/useApp';
 import { useTheme } from '@/hooks/useTheme';
+import { useToast } from '@/components/ToastProvider';
 import { Button, ControlledField } from '@/components/FormField';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { BottomSheet } from '@/components/BottomSheet';
@@ -117,6 +118,7 @@ const schema = z
 type RecordValues = z.infer<typeof schema>;
 
 export default function AddRecordScreen() {
+  const showToast = useToast();
   const { internship, refreshSummary, clearError } = useApp();
   const { colors: c, elevation } = useTheme();
   const styles = useMemo(() => createStyles(c), [c]);
@@ -304,6 +306,7 @@ export default function AddRecordScreen() {
       // tell the student to retry the write and create a duplicate.
       await refreshSummary().catch(() => undefined);
       router.back();
+      showToast(isEdit ? 'Changes saved' : 'Day logged');
     } catch (error) {
       /**
        * Ordered by how specific the message is. A `DateRestrictionError` is the

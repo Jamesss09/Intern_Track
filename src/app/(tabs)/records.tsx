@@ -7,6 +7,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { BottomSheet } from '@/components/BottomSheet';
 import { Button, FormField } from '@/components/FormField';
 import { EmptyState } from '@/components/EmptyState';
+import { LoadingSkeleton } from '@/components/LoadingSkeleton';
 import { HeaderAction, ScreenHeader } from '@/components/ScreenHeader';
 import { TimeRecordCard } from '@/components/TimeRecordCard';
 import * as timeRecordService from '@/services/timeRecordService';
@@ -73,6 +74,7 @@ export default function RecordsScreen() {
   const styles = useMemo(() => createStyles(c), [c]);
 
   const [loaded, setLoaded] = useState<{ placementId: number; filter: RecordFilter; records: TimeRecord[] } | null>(null);
+  const [loadError, setLoadError] = useState(false);
   const loadRequest = useRef(0);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -102,16 +104,22 @@ export default function RecordsScreen() {
   }, [records]);
 
   const placementId = internship?.id;
-  const load = useCallback(async () => {
-    if (placementId === undefined) return;
+  const load = useCallback(() => {
+    if (placementId === undefined) return Promise.resolve();
     const request = ++loadRequest.current;
     const { from, to } = boundsFor(applied.range);
-    const rows = await timeRecordService.listFiltered(placementId, {
+    return timeRecordService.listFiltered(placementId, {
       from,
       to,
       search: applied.search.trim() || null,
-    });
-    if (request === loadRequest.current) setLoaded({ placementId, filter: applied, records: rows });
+    }).then(
+      (rows) => {
+        if (request !== loadRequest.current) return;
+        setLoadError(false);
+        setLoaded({ placementId, filter: applied, records: rows });
+      },
+      () => { if (request === loadRequest.current) setLoadError(true); },
+    );
   }, [placementId, applied]);
 
   useEffect(() => {
@@ -239,7 +247,12 @@ export default function RecordsScreen() {
             </Link>
           </View>
         }
-        ListEmptyComponent={!records ? undefined : (
+        ListEmptyComponent={!records ? (
+          loadError ? (
+            <EmptyState title="Could not load records" message="Try loading your saved days again."
+              action={<Button label="Try again" onPress={() => void load()} />} />
+          ) : <LoadingSkeleton label="Loading records" cards={3} />
+        ) : (
           isFiltered ? (
             <View style={styles.filteredEmpty}>
               <Text style={styles.filteredEmptyTitle}>Nothing matches this filter</Text>

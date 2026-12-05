@@ -5,6 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useApp } from '@/hooks/useApp';
 import { useTheme } from '@/hooks/useTheme';
+import { useToast } from '@/components/ToastProvider';
 import { Avatar } from '@/components/Avatar';
 import { BottomSheet } from '@/components/BottomSheet';
 import { Button, ControlledField } from '@/components/FormField';
@@ -45,6 +46,7 @@ type ProfileValues = z.infer<typeof schema>;
 export default function ProfileScreen() {
   const { user, updateProfile, chooseAvatar, captureAvatar, removeAvatar, logout, busy } = useApp();
   const { colors: c, elevation } = useTheme();
+  const showToast = useToast();
   const styles = useMemo(() => createStyles(c), [c]);
 
   const [editing, setEditing] = useState(false);
@@ -125,14 +127,19 @@ export default function ProfileScreen() {
   if (!user) return null;
 
   const onSave = handleSubmit(async (values) => {
-    await updateProfile({
-      full_name: values.full_name,
-      student_id: values.student_id || null,
-      course: values.course || null,
-      year_level: values.year_level || null,
-      block: values.block || null,
-    });
-    setEditing(false);
+    try {
+      await updateProfile({
+        full_name: values.full_name,
+        student_id: values.student_id || null,
+        course: values.course || null,
+        year_level: values.year_level || null,
+        block: values.block || null,
+      });
+      setEditing(false);
+      showToast('Profile updated');
+    } catch {
+      Alert.alert('Could not save your profile', 'Your changes are still here. Try again.');
+    }
   });
 
   const onCancel = () => {

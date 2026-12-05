@@ -7,6 +7,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { Button } from '@/components/FormField';
 import { EmptyState } from '@/components/EmptyState';
 import { ListRow } from '@/components/ListRow';
+import { LoadingSkeleton } from '@/components/LoadingSkeleton';
 import { ProgressBar } from '@/components/ProgressBar';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { StatCard } from '@/components/StatCard';
@@ -42,34 +43,39 @@ export default function ProgressScreen() {
   const { colors: c, elevation } = useTheme();
   const styles = useMemo(() => createStyles(c), [c]);
 
-  const [daily, setDaily] = useState<DailyTotal[]>([]);
+  const [loaded, setLoaded] = useState<{ placementId: number; days: DailyTotal[] } | null>(null);
+  const [failedPlacementId, setFailedPlacementId] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const placementId = internship?.id;
+  const daily = loaded && loaded.placementId === placementId ? loaded.days : null;
 
   const load = useCallback(async () => {
-    if (!internship) return;
-    setDaily(await timeRecordService.getDailyTotals(internship.id));
-  }, [internship]);
+    if (placementId === undefined) return;
+    setFailedPlacementId(null);
+    try {
+      const [days] = await Promise.all([timeRecordService.getDailyTotals(placementId), refreshSummary()]);
+      setLoaded({ placementId, days });
+    } catch {
+      setFailedPlacementId(placementId);
+    }
+  }, [placementId, refreshSummary]);
 
   useFocusEffect(
     useCallback(() => {
-      void (async () => {
-        await refreshSummary();
-        await load();
-      })();
-    }, [refreshSummary, load]),
+      void load();
+    }, [load]),
   );
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await refreshSummary();
       await load();
     } finally {
       setRefreshing(false);
     }
-  }, [refreshSummary, load]);
+  }, [load]);
 
-  if (!internship || !summary) {
+  if (!internship) {
     return (
       <View style={styles.flex}>
         <ScreenHeader title="Progress" />
@@ -83,6 +89,20 @@ export default function ProgressScreen() {
               </Link>
             }
           />
+        </View>
+      </View>
+    );
+  }
+
+  if (!daily || !summary) {
+    return (
+      <View style={styles.flex}>
+        <ScreenHeader title="Progress" subtitle={internship.company_name} />
+        <View style={styles.container}>
+          {failedPlacementId === placementId ? (
+            <EmptyState title="Could not load progress" message="Try loading your logged hours again."
+              action={<Button label="Try again" onPress={() => void onRefresh()} />} />
+          ) : <LoadingSkeleton label="Loading progress" />}
         </View>
       </View>
     );

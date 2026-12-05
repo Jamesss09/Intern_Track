@@ -5,6 +5,7 @@ import { useNetworkState } from 'expo-network';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '@/hooks/useApp';
 import { useTheme } from '@/hooks/useTheme';
+import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { OfflineToast } from '@/components/OfflineToast';
 import { fontSize, fontWeight } from '@/constants/theme';
 
@@ -37,6 +38,7 @@ const TOAST_DELAY_MS = 700;
 export default function TabsLayout() {
   const { status } = useApp();
   const { colors: c, mode } = useTheme();
+  const reduceMotion = useReduceMotion();
   const network = useNetworkState();
   const offline = network.isConnected === false || network.isInternetReachable === false;
   const [toastVisible, setToastVisible] = useState(false);
@@ -55,6 +57,7 @@ export default function TabsLayout() {
     const barOnBand = mode === 'light';
 
     return {
+      animation: reduceMotion ? 'none' as const : 'fade' as const,
       headerStyle: { backgroundColor: c.bg },
       headerTitleStyle: { color: c.text, fontWeight: fontWeight.bold },
       headerTintColor: c.primary,
@@ -96,7 +99,7 @@ export default function TabsLayout() {
       },
       sceneStyle: { backgroundColor: c.bg },
     };
-  }, [c, mode]);
+  }, [c, mode, reduceMotion]);
 
   // The navigator needs a flex parent now that the toast is layered over it.
   const styles = useMemo(() => StyleSheet.create({ root: { flex: 1 } }), []);

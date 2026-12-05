@@ -7,6 +7,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useApp } from '@/hooks/useApp';
 import { useTheme } from '@/hooks/useTheme';
+import { useToast } from '@/components/ToastProvider';
 import { Button, ControlledField } from '@/components/FormField';
 import { ListRow } from '@/components/ListRow';
 import { HeaderButton, ScreenHeader } from '@/components/ScreenHeader';
@@ -47,6 +48,7 @@ const DEFAULT_REQUIRED_HOURS = '486';
 
 export default function InternshipSetupScreen() {
   const { user, internship, saveInternship, updateInternship, busy, error, clearError } = useApp();
+  const showToast = useToast();
   const { colors: c, elevation } = useTheme();
   const styles = useMemo(() => createStyles(c), [c]);
 
@@ -112,6 +114,7 @@ export default function InternshipSetupScreen() {
 
       setEditing(false);
       router.back();
+      showToast('OJT details saved');
     } catch {
       // Already surfaced through `error` in context.
     }

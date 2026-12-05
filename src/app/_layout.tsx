@@ -14,6 +14,7 @@ import { AppProvider } from '@/context/AppContext';
 import { ThemeProvider } from '@/context/ThemeContext';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { ReminderNavigation } from '@/components/ReminderNavigation';
+import { ToastProvider } from '@/components/ToastProvider';
 import { useTheme } from '@/hooks/useTheme';
 import { fontSize, fontWeight } from '@/constants/theme';
 
@@ -53,9 +54,11 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <ThemeProvider>
         <AppErrorBoundary>
-          <AppProvider>
-            <ThemedStack />
-          </AppProvider>
+          <ToastProvider>
+            <AppProvider>
+              <ThemedStack />
+            </AppProvider>
+          </ToastProvider>
         </AppErrorBoundary>
       </ThemeProvider>
     </SafeAreaProvider>

@@ -14,6 +14,7 @@ import { Avatar } from '@/components/Avatar';
 import { resolveAvatarUri } from '@/services/avatarService';
 import { EmptyState } from '@/components/EmptyState';
 import { ListRow } from '@/components/ListRow';
+import { LoadingSkeleton } from '@/components/LoadingSkeleton';
 import { ProgressBar } from '@/components/ProgressBar';
 import * as timeRecordService from '@/services/timeRecordService';
 import type { DailyTotal } from '@/services/timeRecordService';
@@ -42,9 +43,14 @@ export default function DashboardScreen() {
   const { colors: c, elevation } = useTheme();
   const styles = useMemo(() => createStyles(c), [c]);
 
-  const [today, setToday] = useState<DailyTotal | null>(null);
-  const [recent, setRecent] = useState<TimeRecord[]>([]);
+  const [activity, setActivity] = useState<{ placementId: number; today: DailyTotal | null; recent: TimeRecord[] } | null>(null);
+  const [failedPlacementId, setFailedPlacementId] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const placementId = internship?.id;
+  const current = activity?.placementId === placementId ? activity : null;
+  const today = current?.today;
+  const recent = current?.recent ?? [];
+  const loadFailed = failedPlacementId === placementId;
 
   /**
    * `listByInternship` is already `ORDER BY date DESC, time_in DESC`, so the
@@ -52,36 +58,41 @@ export default function DashboardScreen() {
    * chance of the list and the summary disagreeing about which day is latest.
    */
   const load = useCallback(async () => {
-    if (!internship) return;
-    const [days, records] = await Promise.all([
-      timeRecordService.getDailyTotals(internship.id),
-      timeRecordService.listByInternship(internship.id),
-    ]);
-    setToday(days.find((d) => d.date === todayIso()) ?? null);
-    setRecent(records.slice(0, RECENT_LIMIT));
-  }, [internship]);
+    if (placementId === undefined) return;
+    setFailedPlacementId(null);
+    try {
+      const [days, records] = await Promise.all([
+        timeRecordService.getDailyTotals(placementId),
+        timeRecordService.listByInternship(placementId),
+        refreshSummary(),
+      ]);
+      setActivity({
+        placementId,
+        today: days.find((day) => day.date === todayIso()) ?? null,
+        recent: records.slice(0, RECENT_LIMIT),
+      });
+    } catch {
+      setFailedPlacementId(placementId);
+    }
+  }, [placementId, refreshSummary]);
 
   // `useFocusEffect` rather than `useEffect`, so returning to this tab after
   // logging a day on the modal screen shows the new entry without a pull to
   // refresh.
   useFocusEffect(
     useCallback(() => {
-      void (async () => {
-        await refreshSummary();
-        await load();
-      })();
-    }, [refreshSummary, load]),
+      void load();
+    }, [load]),
   );
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await refreshSummary();
       await load();
     } finally {
       setRefreshing(false);
     }
-  }, [refreshSummary, load]);
+  }, [load]);
 
   const firstName = firstNameOf(user?.full_name ?? '');
 
@@ -133,7 +144,7 @@ export default function DashboardScreen() {
         overflows the parent — which is why the inset is padding here.
       */}
       <View style={styles.section}>
-      {!internship || !summary ? (
+      {!internship ? (
         <View style={styles.body}>
           <EmptyState
             title="Set up your OJT first"
@@ -144,6 +155,13 @@ export default function DashboardScreen() {
               </Link>
             }
           />
+        </View>
+      ) : !current || !summary ? (
+        <View style={styles.body}>
+          {loadFailed ? (
+            <EmptyState title="Could not load your hours" message="Try loading the dashboard again."
+              action={<Button label="Try again" onPress={() => void onRefresh()} />} />
+          ) : <LoadingSkeleton label="Loading dashboard" />}
         </View>
       ) : (
         <>
