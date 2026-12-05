@@ -145,6 +145,7 @@ function PlacementExport({ user, placement, lastSyncedAt, busy, setBusy }: {
   const [chosenMonth, setChosenMonth] = useState<string | null>(null);
   const [picker, setPicker] = useState<'months' | 'attendance' | null>(null);
   const exporting = useRef(false);
+  const [generatePdf] = useState(pdfService.createRecordPdfGenerator);
   const [result, setResult] = useState<{
     records: TimeRecord[];
     documentKey: string;
@@ -152,6 +153,10 @@ function PlacementExport({ user, placement, lastSyncedAt, busy, setBusy }: {
     count: number;
     minutes: number;
   } | null>(null);
+
+  useEffect(() => {
+    if (focused && format === 'tmc') pdfService.preloadOfficialTemplate();
+  }, [focused, format]);
 
   useEffect(() => {
     if (!focused) return;
@@ -210,21 +215,7 @@ function PlacementExport({ user, placement, lastSyncedAt, busy, setBusy }: {
     exporting.current = true;
     setBusy(action);
     try {
-      // Always read SQLite again for an output. A PDF created earlier can
-      // contain different attendance, even when the selected month is the same.
-      const db = await getDatabase();
-      if (action === 'print') {
-        if (document.format === 'tmc') {
-          await pdfService.printTmcForm(db, user, placement, document.monthIso);
-        } else {
-          await pdfService.printRecord(db, user, placement);
-        }
-        return;
-      }
-
-      const generated = document.format === 'tmc'
-        ? await pdfService.generateTmcFormPdf(db, user, placement, document.monthIso)
-        : await pdfService.generateOjtRecordPdf(db, user, placement);
+      const generated = await generatePdf(await getDatabase(), user.id, placementId, document);
       setResult({
         records,
         documentKey,
@@ -233,16 +224,13 @@ function PlacementExport({ user, placement, lastSyncedAt, busy, setBusy }: {
         minutes: generated.totalMinutes,
       });
 
-      if (action === 'save') {
-        const name = document.format === 'tmc'
-          ? pdfService.tmcFileName(document.monthIso)
-          : pdfService.logFileName();
-        // Keep a historic placement's file from replacing the active one's.
-        const fileName = placement.is_active ? name : `${name} - Past placement ${placement.id}`;
-        const outcome = await pdfService.savePdf(generated.base64, fileName);
+      if (action === 'print') {
+        await pdfService.printPdf(generated);
+      } else if (action === 'save') {
+        const outcome = await pdfService.savePdf(generated.base64, generated.fileName);
         if (outcome.status === 'saved') {
           const { name, location } = outcome.file;
-          Alert.alert('PDF saved', `${name}\n\n${location}.`);
+          Alert.alert('PDF saved', `${name}\n\n${location}.\n\nAny earlier copies remain unchanged.`);
         }
       }
     } catch (error) {
@@ -354,6 +342,10 @@ function PlacementExport({ user, placement, lastSyncedAt, busy, setBusy }: {
           </Text>
         )}
         <Text style={styles.muted}>Uses records saved on this device, including changes waiting to sync.</Text>
+        <Text style={styles.muted}>
+          To correct a saved PDF, edit the day in Records or update your profile or OJT details,
+          then save a new copy.
+        </Text>
       </View>
 
       {ready ? (
@@ -367,6 +359,11 @@ function PlacementExport({ user, placement, lastSyncedAt, busy, setBusy }: {
       ) : null}
 
       <View style={styles.actions}>
+        {busy ? (
+          <Text style={styles.muted} accessibilityLiveRegion="polite">
+            {busy === 'print' ? 'Preparing print preview…' : busy === 'save' ? 'Preparing to save…' : 'Creating PDF…'}
+          </Text>
+        ) : null}
         <Button label={copy.createLabel} onPress={() => void exportDocument('generate')} loading={busy === 'generate'}
           disabled={busy !== null || emptyMonth} fullWidth accessibilityHint="Creates a PDF from your saved attendance" />
         <Button label={copy.saveLabel} onPress={() => void exportDocument('save')} loading={busy === 'save'}

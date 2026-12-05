@@ -125,7 +125,7 @@ export default function RegisterScreen() {
               name="full_name"
               label="Full name"
               icon="person-outline"
-              placeholder="Juan Dela Cruz"
+              placeholder="Enter your full name"
               onEdit={onEdit}
               autoCapitalize="words"
               autoComplete="name"
@@ -137,7 +137,7 @@ export default function RegisterScreen() {
               name="email"
               label="Email address"
               icon="mail-outline"
-              placeholder="juan@email.com"
+              placeholder="you@example.com"
               onEdit={onEdit}
               autoCapitalize="none"
               keyboardType="email-address"

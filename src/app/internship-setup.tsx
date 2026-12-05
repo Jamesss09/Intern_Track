@@ -186,7 +186,7 @@ export default function InternshipSetupScreen() {
                 onEdit={clearError}
                 icon="business-outline"
                 autoCapitalize="words"
-                placeholder="BDMPC"
+                placeholder="Enter company or office name"
               />
 
               <ControlledField
@@ -196,7 +196,7 @@ export default function InternshipSetupScreen() {
                 onEdit={clearError}
                 icon="briefcase-outline"
                 autoCapitalize="words"
-                placeholder="IT Intern"
+                placeholder="Enter your role"
               />
 
               <ControlledField
@@ -220,7 +220,7 @@ export default function InternshipSetupScreen() {
                 onEdit={clearError}
                 icon="calendar-outline"
                 autoCapitalize="none"
-                placeholder="2026-06-01"
+                placeholder="YYYY-MM-DD"
                 hint="YYYY-MM-DD"
               />
 
@@ -231,7 +231,7 @@ export default function InternshipSetupScreen() {
                 onEdit={clearError}
                 icon="flag-outline"
                 autoCapitalize="none"
-                placeholder="2026-09-30"
+                placeholder="YYYY-MM-DD"
                 hint="Leave blank while the placement is ongoing. YYYY-MM-DD"
               />
             </View>

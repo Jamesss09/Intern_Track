@@ -106,6 +106,10 @@ device. Include a low-memory Android device if possible.
 - [ ] Export months with 28, 29, 30, and 31 days where test data is available.
 - [ ] Compare the generated PDF visually with the official TMC OJT form.
 - [ ] Confirm AM/PM values, totals, course/block, avatar behavior, and file saving.
+- [ ] From Records → Print / Save OJT, time the first Create and subsequent
+  Print preview on the same device. Edit a day offline, return to export, and
+  confirm the updated PDF is saved as a new copy and leaves the first file intact.
+- [ ] Confirm a placement with no end date prints only its start date.
 
 ### Account lifecycle
 
@@ -116,9 +120,9 @@ device. Include a low-memory Android device if possible.
 
 ## 4. Diagnostics and incident handling
 
-- Use Settings → Pilot diagnostics to run a sync check and share a privacy-safe
-  report. It excludes identity, Auth UUIDs, photos, companies, notes, and
-  attendance rows.
+- Open `interntrack://pilot-diagnostics` on the signed-in test device to run a
+  sync check and share a privacy-safe report. It excludes identity, Auth UUIDs,
+  photos, companies, notes, and attendance rows.
 - Record the report, exact local time, device model, OS version, app build, and
   reproduction steps for every issue.
 - The global render fallback prevents an unexpected render exception from
@@ -142,4 +146,3 @@ device. Include a low-memory Android device if possible.
 - [ ] Production dependency audit has no vulnerabilities.
 - [ ] Pilot diagnostics can be shared from the preview build.
 - [ ] A named coordinator owns tester support, incident triage, and pilot shutdown.
-

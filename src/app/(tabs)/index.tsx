@@ -236,15 +236,6 @@ export default function DashboardScreen() {
                   onPress={() => {}}
                 />
               </Link>
-              <Link href="/print-records" asChild>
-                <ActionTile
-                  icon="print-outline"
-                  title="Print Records"
-                  subtitle="PDF of your hours"
-                  onPress={() => {}}
-                  tone="success"
-                />
-              </Link>
             </View>
           </View>
 

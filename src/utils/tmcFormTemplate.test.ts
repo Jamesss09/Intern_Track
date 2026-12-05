@@ -655,8 +655,10 @@ describe('buildTmcFormHtml — the document', () => {
     expect(html).toContain('src="data:image/png;base64,AAAA"');
   });
 
-  it('marks the ongoing period when the placement has no end date', () => {
-    expect(render({ internship: internship({ end_date: null }) })).toContain('Ongoing');
+  it('uses only the start date when the placement has no end date', () => {
+    const html = render({ internship: internship({ start_date: '2026-09-01', end_date: null }) });
+    expect(html).toContain('<td>1 September 2026</td>');
+    expect(html).not.toContain('Ongoing');
   });
 });
 

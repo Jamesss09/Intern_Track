@@ -1,462 +1,220 @@
-/**
- * PDF generation and distribution.
- *
- * This is the only file that imports `expo-print` and `expo-file-system`.
- * Detailed-log HTML lives in `utils/htmlTemplate.ts`; the official form writes
- * onto the school's bundled PDF in `utils/tmcPdfTemplate.ts`.
- *
- * Two formats are produced from one service:
- *
- *  - `generateOjtRecordPdf` — the detailed log. Every record, break column,
- *    running total, progress line. This is the record the *student* reads.
- *  - `generateTmcFormPdf`   — the Trinidad Municipal College daily time record
- *    form, one month to a sheet, for hand-signing. This is the record the
- *    *school* reads. → [[Decisions#D-017 — Two PDF formats, not one replacement]]
- *
- * Two ways out, because a device has two different ways to get a file off it and
- * the old UI only reached one of them: `savePdf` (a real, durable file the
- * student can find again) and `printRecord` / `printTmcForm` (the system print
- * dialog, AirPrint included). See "Where the file goes" below.
- *
- * Note on filenames: `printToFileAsync` in SDK 57 has no `name` option, so the
- * file it renders is named by the OS. `savePdf` is where a real name gets
- * applied, by writing the PDF bytes out under one.
- */
-
 import { Platform } from 'react-native';
 import * as Print from 'expo-print';
 import { Asset } from 'expo-asset';
 import { Directory, File, Paths } from 'expo-file-system';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import type { Internship, TimeRecord, User } from '@/types';
-import { toBase64 } from '@/utils/base64';
 import * as queries from '@/database/queries';
-import { summarize } from '@/utils/progressCalculator';
-import { buildRecordHtml, type RecordPdfData } from '@/utils/htmlTemplate';
-import { fillOfficialTmcPdf } from '@/utils/tmcPdfTemplate';
+import { toBase64 } from '@/utils/base64';
 import { endOfMonthIso, monthLabel, startOfMonthIso } from '@/utils/dateFormatter';
+import { buildRecordHtml } from '@/utils/htmlTemplate';
+import type { RecordPdfSelection } from '@/utils/pdfFormat';
+import { summarize } from '@/utils/progressCalculator';
+import { fillOfficialTmcPdf } from '@/utils/tmcPdfTemplate';
 
 export interface GeneratedRecord {
-  /**
-   * The rendered PDF, base64-encoded.
-   *
-   * This replaced the `file://` uri `printToFileAsync` used to return, because
-   * that uri turned out not to be a file the app could read. See `renderPdf`.
-   */
   base64: string;
+  fileName: string;
   numberOfPages: number;
-  /** Present for the HTML detailed log; the official form is rendered from PDF. */
-  html?: string;
-  /**
-   * How many attendance records went into the document.
-   *
-   * Carried on the result rather than left to the screen to re-query, so the
-   * number the student is shown and the number the file was built from cannot
-   * come from two different reads. A TMC form built from 0 records while the
-   * placement holds 40 is the bug this feature set exists to prevent, and it
-   * must be visible rather than silent. → [[PDF Export#The blank form bug]]
-   */
   recordCount: number;
-  /** Worked minutes represented by the document, summed from integer minutes. */
   totalMinutes: number;
 }
 
-/**
- * Render HTML to PDF bytes that the app genuinely holds.
- *
- * `printToFileAsync` writes the PDF into the cache under an OS-assigned name and
- * hands back a `file://` uri for it. Treating that uri as a usable file is what
- * this function exists to stop, because on the device it was not one. Every read
- * of a non-`content://` path is vetted by `FilePermissionService`, which
- * allowlists only `filesDir` and `cacheDir` *by canonical path* — and
- * `Sharing.shareAsync` consults that same allowlist before it will build a
- * content uri at all. When the cache path did not match, `new File(uri).exists`
- * came back false and the share sheet refused the file outright
- * ("Not allowed to read file under given URL"), while printing worked fine,
- * because `printAsync` renders from the HTML and never touches the file.
- *
- * Asking for `base64: true` sidesteps the whole allowlist: `expo-print` encodes
- * the file it just wrote *inside the native module*, with a plain
- * `RandomAccessFile`, and hands the bytes to JS. Saving then writes those bytes
- * out itself and never depends on the path again.
- */
-const renderPdf = async (html: string): Promise<{ base64: string; numberOfPages: number }> => {
-  const { base64, numberOfPages } = await Print.printToFileAsync({ html, base64: true });
-
-  // Reachable when the WebView renders an empty document. A zero-length PDF is
-  // not a usable logbook, and it would be written to the student's folder as
-  // one — so this fails loudly instead of saving nothing.
-  if (!base64) {
-    throw new Error(
-      'The device produced an empty PDF. Press Create PDF again, or close other apps to free up storage.',
-    );
-  }
-
-  return { base64, numberOfPages };
-};
-
-/**
- * Build the HTML and render it to PDF bytes.
- *
- * The bytes are only durable once `savePdf` writes them somewhere the student can
- * reach — Android may clear the cache at any time, and nothing is written there
- * that is not a transient. See vault note `Security` -> "Data Loss".
- */
-export const generateOjtRecordPdf = async (
-  db: SQLiteDatabase,
-  user: User,
-  internship: Internship,
-): Promise<GeneratedRecord> => {
-  const [records, totals] = await Promise.all([
-    queries.listTimeRecords(db, internship.id),
-    queries.getHoursTotals(db, internship.id),
-  ]);
-
-  // The exact same function the Progress screen calls, so the printed total
-  // cannot disagree with the on-screen total.
-  const data: RecordPdfData = {
-    user,
-    internship,
-    records: records as TimeRecord[],
-    summary: summarize(
-      internship.required_hours,
-      totals?.total_minutes ?? 0,
-      totals?.day_count ?? 0,
-    ),
-    generatedOn: new Date(),
-  };
-
-  const html = buildRecordHtml(data);
-  const { base64, numberOfPages } = await renderPdf(html);
-
-  return {
-    base64,
-    numberOfPages,
-    html,
-    recordCount: records.length,
-    totalMinutes: totals?.total_minutes ?? 0,
-  };
-};
-
-/** Render straight to the system print dialog. AirPrint on iOS. */
-export const printRecord = async (
-  db: SQLiteDatabase,
-  user: User,
-  internship: Internship,
-): Promise<void> => {
-  const { html } = await generateOjtRecordPdf(db, user, internship);
-  await Print.printAsync({ html });
-};
-
-// ── the TMC daily time record form ───────────────────────────────────────
-
-/** Original school PDF bytes, cached after Expo resolves the bundled asset. */
-let officialTemplatePromise: Promise<Uint8Array> | null = null;
+let officialTemplate: Promise<Uint8Array> | undefined;
 
 const loadOfficialTemplate = (): Promise<Uint8Array> => {
-  officialTemplatePromise ??= (async () => {
-    const asset = Asset.fromModule(
-      require('../../assets/OJT-Daily-Time-Record-Template.pdf'),
-    );
+  officialTemplate ??= (async () => {
+    const asset = Asset.fromModule(require('../../assets/OJT-Daily-Time-Record-Template.pdf'));
     await asset.downloadAsync();
     if (!asset.localUri) {
       throw new Error('The official OJT PDF template is unavailable on this device.');
     }
-
-    return new Uint8Array(await new File(asset.localUri).arrayBuffer());
+    return new File(asset.localUri).bytes();
   })().catch((error: unknown) => {
-    officialTemplatePromise = null;
+    officialTemplate = undefined;
     throw error;
   });
-
-  return officialTemplatePromise;
+  return officialTemplate;
 };
 
-/**
- * Raised when the TMC form was built from a month that holds no attendance, but
- * the placement as a whole does hold some.
- *
- * A distinct type rather than a generic `Error` because the screen's response is
- * specific and better than a generic failure: it names the months that *do* have
- * records and offers to switch to one. That is the difference between the
- * original bug — a blank sheet, no explanation, a document that looks perfectly
- * valid to hand in — and a form that cannot be produced by mistake.
- *
- * A genuinely empty placement never raises this. Printing a blank sheet for a
- * month with nothing in it is a legitimate thing to want, so it is not an error.
- */
-export class TmcMonthEmptyError extends Error {
-  readonly code = 'TMC_MONTH_EMPTY' as const;
-  /** `YYYY-MM` values that do have records, oldest first. Empty when there are none at all. */
-  readonly monthsWithRecords: string[];
+export const preloadOfficialTemplate = (): void => {
+  void loadOfficialTemplate().catch(() => undefined);
+};
 
-  constructor(monthIso: string, monthsWithRecords: string[]) {
-    super(
-      monthsWithRecords.length === 0
-        ? `No attendance has been logged yet, so ${monthLabel(monthIso)} prints as a blank sheet.`
-        : `No attendance was logged in ${monthLabel(monthIso)}. Your records are in ${monthsWithRecords
-            .map((m) => monthLabel(`${m}-01`))
-            .join(', ')}.`,
-    );
+export class TmcMonthEmptyError extends Error {
+  constructor(month: string, monthsWithRecords: string[]) {
+    const available = monthsWithRecords.map((key) => monthLabel(`${key}-01`)).join(', ');
+    super(`No attendance was logged in ${monthLabel(month)}. Your records are in ${available}.`);
     this.name = 'TmcMonthEmptyError';
-    this.monthsWithRecords = monthsWithRecords;
   }
 }
 
-/**
- * The TMC daily time record form for one month.
- *
- * `monthIso` is any day inside the target month — `startOfMonthIso(todayIso())`
- * is the usual source.
- *
- * **This is where the blank-form bug lived, and the fix is three separate
- * things rather than one:**
- *
- *  1. The records come from `queries.listMonthRecords`, a statement written for
- *     exactly this purpose with inclusive `from`/`to` bounds derived from the
- *     real month length. It used to be a `filterTimeRecords` call sharing a
- *     clause list with the Records screen's filter sheet — a month that lost its
- *     lower or upper bound to an edit over there would quietly return every row,
- *     or none, and print a form that looked identical either way.
- *  2. The four AM/PM times are read per record rather than fabricated by copying
- *     one pair into both halves, so a real morning session and a real afternoon
- *     session reach their own cells.
- *  3. The result carries `recordCount` and `totalMinutes`, and a month that comes
- *     back empty while the placement holds records raises
- *     `TmcMonthEmptyError` instead of quietly printing a blank sheet.
- *
- * That third point is the one that matters most. A blank TMC form is
- * indistinguishable from a correct blank TMC form — same letterhead, same 31
- * numbered rows, same signature lines — so the failure was invisible to everyone
- * including the student. It is now impossible to reach by accident.
- */
-export const generateTmcFormPdf = async (
-  db: SQLiteDatabase,
+const renderRecord = async (
   user: User,
   internship: Internship,
-  monthIso: string,
+  records: TimeRecord[],
+  month: string | null,
+  generatedOn: Date,
 ): Promise<GeneratedRecord> => {
-  const from = startOfMonthIso(monthIso);
-  const to = endOfMonthIso(monthIso);
+  const totalMinutes = records.reduce((total, record) => total + record.total_minutes, 0);
+  const stem = month ? `TMC Daily Time Record — ${monthLabel(month)}` : 'OJT Detailed Time Record';
+  const fileName = internship.is_active ? stem : `${stem} - Past placement ${internship.id}`;
+  const metadata = { fileName, totalMinutes, recordCount: records.length };
 
-  const [records, months, totals] = await Promise.all([
-    queries.listMonthRecords(db, internship.id, from, to),
-    queries.listMonthsWithRecords(db, internship.id),
-    queries.getMonthTotals(db, internship.id, from, to),
-  ]);
-
-  // Guarded before the template is ever rendered, so a blank sheet cannot be
-  // produced by a mismatched month. See the class comment for why this has to be
-  // a throw rather than a warning the screen may ignore.
-  if (records.length === 0 && months.length > 0) {
-    throw new TmcMonthEmptyError(monthIso, months.map((m) => m.month));
+  if (month) {
+    const bytes = await fillOfficialTmcPdf(await loadOfficialTemplate(), {
+      user, internship, records, monthIso: month,
+    });
+    return { ...metadata, base64: toBase64(bytes), numberOfPages: 1 };
   }
 
-  const template = await loadOfficialTemplate();
-  const pdfBytes = await fillOfficialTmcPdf(template, {
+  const html = buildRecordHtml({
     user,
     internship,
-    records: records as TimeRecord[],
-    monthIso,
+    records,
+    summary: summarize(internship.required_hours, totalMinutes, records.length),
+    generatedOn,
   });
+  // Ask the native module for bytes; its temporary output is not always
+  // readable through the app's file-system permissions.
+  const { base64, numberOfPages } = await Print.printToFileAsync({ html, base64: true });
+  if (!base64) throw new Error('The device produced an empty PDF. Try creating it again.');
+  return { ...metadata, base64, numberOfPages };
+};
 
-  return {
-    base64: toBase64(pdfBytes),
-    numberOfPages: 1,
-    recordCount: records.length,
-    totalMinutes: totals?.total_minutes ?? 0,
+/**
+ * Keep one rendered PDF per open export screen. Each action re-reads SQLite,
+ * so a PDF is reused only if all values that feed the renderer still match.
+ */
+export const createRecordPdfGenerator = () => {
+  let cached: { inputs: string; rendering: Promise<GeneratedRecord> } | undefined;
+
+  return async (
+    db: SQLiteDatabase,
+    userId: number,
+    placementId: number,
+    selection: RecordPdfSelection,
+  ): Promise<GeneratedRecord> => {
+    const month = selection.format === 'tmc' ? startOfMonthIso(selection.monthIso) : null;
+    const [user, placement, records] = await Promise.all([
+      queries.getUserById(db, userId),
+      queries.getInternshipByIdForSync(db, placementId),
+      month
+        ? queries.listMonthRecords(db, placementId, month, endOfMonthIso(month))
+        : queries.listTimeRecords(db, placementId),
+    ]);
+    if (!user || !placement || placement.user_id !== userId || placement.deleted_at) {
+      throw new Error('This OJT placement is no longer available.');
+    }
+    if (month && records.length === 0) {
+      const months = await queries.listMonthsWithRecords(db, placementId);
+      if (months.length) throw new TmcMonthEmptyError(month, months.map((entry) => entry.month));
+    }
+
+    const generatedOn = new Date();
+    const inputs = JSON.stringify([
+      selection.format,
+      month ?? generatedOn.toDateString(),
+      user.id, user.full_name, user.student_id, user.course, user.year_level, user.block,
+      placement.id, placement.company_name, placement.position, placement.required_hours,
+      placement.start_date, placement.end_date, placement.is_active,
+      records.map((record) => [
+        record.date, record.time_in, record.time_out, record.am_time_in, record.am_time_out,
+        record.pm_time_in, record.pm_time_out, record.break_minutes, record.total_minutes,
+        record.total_hours, record.notes,
+      ]),
+    ]);
+    if (cached?.inputs === inputs) return cached.rendering;
+
+    const rendering = renderRecord(user, placement, records, month, generatedOn);
+    cached = { inputs, rendering };
+    try {
+      return await rendering;
+    } catch (error) {
+      if (cached?.rendering === rendering) cached = undefined;
+      throw error;
+    }
   };
 };
 
-/** Straight to the system print dialog, for the school's own printer. */
-export const printTmcForm = async (
-  db: SQLiteDatabase,
-  user: User,
-  internship: Internship,
-  monthIso: string,
-): Promise<void> => {
-  const { base64 } = await generateTmcFormPdf(db, user, internship, monthIso);
-  await Print.printAsync({ uri: `data:application/pdf;base64,${base64}` });
-};
-
-// ── where the file goes ───────────────────────────────────────────────────
-
-/**
- * Subfolder of the document directory that saved exports land in on iOS.
- *
- * `Paths.document`, **not** `Paths.cache`. The cache is documented as
- * disposable — Android clears it under storage pressure — and a cleared cache
- * takes the PDF with it. An export the student was told they'd "saved" has to
- * survive a reboot, or the save was a lie.
- *
- * `Paths.document` is also the directory the Files app can see, once
- * `expo-file-system`'s `enableFileSharing` config plugin is on
- * (`UIFileSharingEnabled` in `app.json`). → [[PDF Export#Where the file goes]]
- */
-const exportDirectory = (): Directory => new Directory(Paths.document, 'exports');
-
-/** Every export is a PDF. A SAF destination has to be told so explicitly. */
-const PDF_MIME = 'application/pdf';
+/** Print the same PDF bytes that Save writes to storage. */
+export const printPdf = ({ base64 }: GeneratedRecord): Promise<void> =>
+  Print.printAsync({ uri: `data:application/pdf;base64,${base64}` });
 
 export interface SavedFile {
-  /** The durable copy, for anyone who needs the path. */
   uri: string;
-  /** What the file is called on disk, extension included. */
   name: string;
-  /** Where it went, in words a student can act on. */
   location: string;
 }
 
-/**
- * Outcome of a save. `cancelled` is a decision the student made, not a
- * failure, and the screen must not dress it up as one.
- */
 export type SaveResult = { status: 'saved'; file: SavedFile } | { status: 'cancelled' };
 
-/**
- * Did the student back out of the system folder picker?
- *
- * The native picker rejects with `PickerCancelledException`, which
- * `expo-modules-core` converts to a `CodedError` whose code is inferred from
- * the class name — `ERR_PICKER_CANCELLED`. The message is matched too, because
- * this is the one rejection that must never surface as "Could not save".
- */
 const isPickerCancelled = (error: unknown): boolean => {
-  const code = (error as { code?: unknown } | null | undefined)?.code;
-  if (typeof code === 'string' && code.toUpperCase().includes('CANCEL')) return true;
+  const code = (error as { code?: unknown } | null)?.code;
   const message = error instanceof Error ? error.message : String(error ?? '');
-  return /cancell?ed/i.test(message);
+  return (typeof code === 'string' && code.toUpperCase().includes('CANCEL')) || /cancell?ed/i.test(message);
 };
 
-/**
- * Strip a filename down to something every filesystem accepts.
- *
- * `TMC Daily Time Record — September 2026.pdf` is fine in a share-sheet title and
- * rejected by some Android volumes: an em dash is legal, a slash is not, and a
- * name that differs only by case can collide on a FAT-formatted SD card. ASCII
- * letters, digits and dashes is the intersection every platform agrees on.
- */
-const safeFileName = (raw: string): string => {
-  const cleaned = raw
-    .normalize('NFKD')
+const safeFileStem = (raw: string): string =>
+  raw.normalize('NFKD')
     .replace(/[^\w\s-]/g, '')
     .trim()
     .replace(/\s+/g, '-')
     .replace(/-{2,}/g, '-')
-    .replace(/^[-.]+|[-.]+$/g, '');
+    .replace(/^[-.]+|[-.]+$/g, '') || 'OJT-Record';
 
-  return cleaned.length > 0 ? cleaned : 'OJT-Record';
-};
-
-/**
- * Delete a file of the same name already sitting in a directory.
- *
- * Without this, saving September twice leaves the student with
- * `TMC-…-September-2026 (1).pdf` next to the original, and in a hand-signing
- * workflow an ambiguous pair is worse than one cleanly replaced file. The
- * listing is best-effort: a folder we cannot enumerate should still accept the
- * save rather than block it.
- */
-const removeSibling = (directory: Directory, name: string): void => {
+/** Give repeat exports a revision number, keeping any signed or annotated copy. */
+const nextExportName = (directory: Directory, stem: string): string => {
   try {
-    for (const entry of directory.list()) {
-      if (entry instanceof File && entry.name === name) entry.delete();
+    const names = new Set(directory.list().map((entry) => entry.name.toLowerCase()));
+    let name = `${stem}.pdf`;
+    for (let revision = 2; names.has(name.toLowerCase()); revision += 1) {
+      name = `${stem}-Revision-${revision}.pdf`;
     }
+    return name;
   } catch {
-    // No read access to the listing, or the provider refused it. Save anyway.
+    // Some folder providers allow creating a file but not listing the folder.
+    return `${stem}-${Date.now()}.pdf`;
   }
 };
 
-/**
- * Write the PDF somewhere the student can find it again, under a real name.
- *
- * The bytes are **written**, not copied. `expo-print` leaves its output in the
- * cache under an OS-assigned UUID (SDK 57 has no `name` option) and that path is
- * not reliably readable — see `renderPdf` — so a copy out of it was a copy of
- * nothing, which is exactly how Save came to report "the PDF is no longer on
- * this device" for a PDF the app had rendered seconds earlier. Writing straight
- * from the bytes also means one fewer step between the renderer and the file the
- * student keeps six weeks later.
- *
- * **Where it goes is platform-specific, because "the document directory" means
- * two different things.**
- *
- * On iOS, `Paths.document` is the app's `Documents` folder, which the Files app
- * browses directly once `enableFileSharing` is set in `app.json`. Writing there
- * is a real, persistent save with no extra permission and no extra tap.
- *
- * On Android, `Paths.document` is **app-private storage**. A file written there
- * is invisible: no file manager lists it, no other app can reach it, and the
- * student who saved it cannot find it again. So Android asks the student to pick
- * a real folder — Downloads, Drive, anywhere they can see — and writes there.
- * → [[PDF Export#Where the file goes]]
- */
 export const savePdf = async (base64: string, desiredName: string): Promise<SaveResult> => {
-  const name = `${safeFileName(desiredName)}.pdf`;
+  if (!base64) throw new Error('There is no PDF to save. Create the PDF again, then save.');
 
-  if (!base64) {
-    throw new Error('There is no PDF to save. Press Create PDF again, then Save.');
-  }
-
-  // SDK 58 makes `File.write` asynchronous. Await it so success is reported only
-  // after the native output stream has finished writing the PDF bytes.
-  const write = (destination: File): Promise<void> =>
-    destination.write(base64, { encoding: 'base64' });
-
-  if (Platform.OS === 'android') {
-    let picked: Directory | null;
+  const android = Platform.OS === 'android';
+  let directory: Directory;
+  if (android) {
+    // Android's app-private documents folder is invisible in the Files app.
     try {
-      picked = await Directory.pickDirectoryAsync();
+      directory = await Directory.pickDirectoryAsync();
     } catch (error) {
       if (isPickerCancelled(error)) return { status: 'cancelled' };
       throw error;
     }
-
-    removeSibling(picked, name);
-    // `createFile` is the only way to name a document inside a SAF tree. The
-    // alternative, writing *into* the directory, would name the file after the
-    // cache UUID and the student would be left with a random filename.
-    const destination = picked.createFile(name, PDF_MIME);
-    try {
-      await write(destination);
-    } catch (error) {
-      // Don't leave a zero-byte PDF sitting in the student's folder.
-      try {
-        destination.delete();
-      } catch {
-        /* the write already failed; the provider's file is not ours to fix */
-      }
-      throw error;
-    }
-
-    return {
-      status: 'saved',
-      file: { uri: destination.uri, name, location: `In ${picked.name}` },
-    };
+  } else {
+    directory = new Directory(Paths.document, 'exports');
+    directory.create({ intermediates: true, idempotent: true });
   }
 
-  const directory = exportDirectory();
-  directory.create({ intermediates: true, idempotent: true });
-
-  const destination = new File(directory, name);
-  // Truncated rather than appended: re-saving the same month must replace the
-  // old file, not append a second PDF onto the end of the first.
-  destination.create({ intermediates: true, overwrite: true });
-  await write(destination);
+  const name = nextExportName(directory, safeFileStem(desiredName));
+  const destination = directory.createFile(name, 'application/pdf');
+  try {
+    await destination.write(base64, { encoding: 'base64' });
+  } catch (error) {
+    try {
+      destination.delete();
+    } catch {
+      // A folder provider can permit writing but disallow deletion.
+    }
+    throw error;
+  }
 
   return {
     status: 'saved',
     file: {
       uri: destination.uri,
       name,
-      location: 'In the Files app, under On My iPhone › InternTrack › exports',
+      location: android ? `In ${directory.name}` : 'In Files under On My iPhone › InternTrack › exports',
     },
   };
 };
-
-/** Filename stem for a TMC sheet, e.g. `TMC-Daily-Time-Record-September-2026`. */
-export const tmcFileName = (monthIso: string): string =>
-  `TMC Daily Time Record — ${monthLabel(monthIso)}`;
-
-/** Filename stem for the detailed log. */
-export const logFileName = (): string => 'OJT Detailed Time Record';

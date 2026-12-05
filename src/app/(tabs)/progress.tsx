@@ -136,17 +136,9 @@ export default function ProgressScreen() {
               <Text style={styles.completeTitle}>Requirement met</Text>
             </View>
             <Text style={styles.completeText}>
-              You have completed your required OJT hours. Your supervisor can sign the printed
-              record.
+              You have completed your required OJT hours. Open Records to export a copy for your
+              supervisor to sign.
             </Text>
-            <Link href="/print-records" asChild>
-              <Button
-                label="Print / Save Record"
-                onPress={() => {}}
-                fullWidth
-                accessibilityHint="Generates the official OJT record for your supervisor"
-              />
-            </Link>
           </View>
         ) : null}
 

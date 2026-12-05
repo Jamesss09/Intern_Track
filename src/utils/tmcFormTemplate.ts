@@ -331,7 +331,7 @@ export const courseBlock = (user: User): string => {
 const period = (internship: Internship): string =>
   internship.end_date
     ? `${formatDateLong(internship.start_date)} - ${formatDateLong(internship.end_date)}`
-    : `${formatDateLong(internship.start_date)} - Ongoing`;
+    : formatDateLong(internship.start_date);
 
 const dayRowHtml = (row: TmcDayRow): string => `
           <tr>

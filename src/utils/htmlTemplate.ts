@@ -69,7 +69,7 @@ export const buildRecordHtml = (data: RecordPdfData): string => {
 
   const period = internship.end_date
     ? `${formatDateLong(internship.start_date)} &ndash; ${formatDateLong(internship.end_date)}`
-    : `${formatDateLong(internship.start_date)} &ndash; Ongoing`;
+    : formatDateLong(internship.start_date);
 
   return `<!DOCTYPE html>
 <html>

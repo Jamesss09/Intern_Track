@@ -168,7 +168,7 @@ const drawInCell = (
 const placementPeriod = (internship: Internship): string =>
   internship.end_date
     ? `${formatDateLong(internship.start_date)} - ${formatDateLong(internship.end_date)}`
-    : `${formatDateLong(internship.start_date)} - Ongoing`;
+    : formatDateLong(internship.start_date);
 
 /**
  * Return a one-page filled copy of the original official form.

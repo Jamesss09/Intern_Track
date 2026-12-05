@@ -103,7 +103,7 @@ export default function LoginScreen() {
             name="email"
             label="Email address"
             icon="person-outline"
-            placeholder="juan@email.com"
+            placeholder="you@example.com"
             onEdit={onEdit}
             autoCapitalize="none"
             autoCorrect={false}

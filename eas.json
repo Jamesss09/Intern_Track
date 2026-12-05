@@ -6,7 +6,10 @@
   "build": {
     "preview": {
       "distribution": "internal",
-      "environment": "preview"
+      "environment": "preview",
+      "android": {
+        "autoIncrement": true
+      }
     },
     "production": {
       "autoIncrement": true,

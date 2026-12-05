@@ -32,7 +32,7 @@ const DEVELOPER_NAME = 'James Carl Enquig';
  * 57, and `version` is optional within it, so this is a double-nullable read
  * with a real fallback rather than a defensive cast.
  */
-const APP_VERSION = Constants.expoConfig?.version ?? '1.0.0';
+const APP_VERSION = Constants.expoConfig?.version ?? 'Unknown';
 
 /**
  * Everything that is not the student's identity or their own hours.
@@ -40,18 +40,17 @@ const APP_VERSION = Constants.expoConfig?.version ?? '1.0.0';
  * Profile keeps who you are and what you have logged. This keeps the settings
  * that apply to the app: appearance, the placement itself, security, the data
  * on the device, and who built it. Splitting them means neither screen is a
- * scroll of unrelated cards, and a student looking for "how do I get a PDF"
- * does not have to read past the OJT placement to find it.
+ * scroll of unrelated cards.
  */
 export default function SettingsScreen() {
-  const { internship, summary, deleteAccount, sync, syncNow } = useApp();
+  const { internship, summary, deleteAccount, sync } = useApp();
   const { colors: c, elevation, mode, preference, setPreference } = useTheme();
   const styles = useMemo(() => createStyles(c), [c]);
 
   const confirmDelete = () => {
     Alert.alert(
       'Delete everything?',
-      `This permanently removes your Supabase account, your OJT details, and every logged record from this device and the cloud. It cannot be undone. Export a PDF first if you need a copy.`,
+      `This permanently removes your Supabase account, your OJT details, and every logged record from this device and the cloud. It cannot be undone. Open Records to save a PDF first if you need a copy.`,
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Delete permanently', style: 'destructive', onPress: () => void deleteAccount() },
@@ -239,29 +238,6 @@ export default function SettingsScreen() {
             </>
           ) : null}
           {sync.error ? <Text style={styles.muted}>{sync.error}</Text> : null}
-          <Button
-            label="Sync now"
-            onPress={() => void syncNow()}
-            loading={sync.status === 'syncing'}
-            variant="secondary"
-            fullWidth
-          />
-          <Link href="/pilot-diagnostics" asChild>
-            <Button
-              label="Pilot diagnostics"
-              onPress={() => {}}
-              variant="secondary"
-              fullWidth
-            />
-          </Link>
-          <Link href="/print-records" asChild>
-            <Button
-              label="Export OJT Record (PDF)"
-              onPress={() => {}}
-              variant="secondary"
-              fullWidth
-            />
-          </Link>
           {/*
             Delete Account keeps `danger` and Sign Out — now on Profile — stays
             `secondary`. Painting both red would flatten the difference between
