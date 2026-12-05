@@ -23,6 +23,7 @@ const time12h = new Intl.DateTimeFormat('en-US', {
 });
 
 const monthOnly = new Intl.DateTimeFormat('en-US', { month: 'short' });
+const longMonth = new Intl.DateTimeFormat('en-GB', { month: 'long' });
 
 /**
  * Parse `YYYY-MM-DD` as a local date.
@@ -52,6 +53,9 @@ export const formatDateLong = (iso: string): string => longDate.format(parseIsoD
 
 /** `2026-09-28` -> `"Sep"`. For the day-number block on a records row. */
 export const formatMonthAbbrev = (iso: string): string => monthOnly.format(parseIsoDate(iso));
+
+/** `2027-11-30` -> `"November"`. */
+export const formatMonthName = (iso: string): string => longMonth.format(parseIsoDate(iso));
 
 /** `2026-09-28` -> `"28"`. For the day-number block on a records row. */
 export const formatDayOfMonth = (iso: string): string => String(parseIsoDate(iso).getDate());

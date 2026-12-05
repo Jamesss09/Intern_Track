@@ -16,6 +16,7 @@
 import type { Internship, TimeRecord, User } from '@/types';
 import { formatDateLong, formatShortDate, formatTime12h } from './dateFormatter';
 import { formatHours } from './progressCalculator';
+import { formatDuration } from './timeCalculator';
 
 export interface RecordPdfData {
   user: User;
@@ -58,7 +59,7 @@ export const buildRecordHtml = (data: RecordPdfData): string => {
           <td>${escapeHtml(formatTime12h(r.time_in))}</td>
           <td>${escapeHtml(formatTime12h(r.time_out))}</td>
           <td class="right">${r.break_minutes} min</td>
-          <td class="right">${formatHours(r.total_hours)}</td>
+          <td class="right">${formatDuration(r.total_minutes)}</td>
         </tr>`,
     )
     .join('');

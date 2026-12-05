@@ -1,20 +1,13 @@
-/**
- * Rounding, the four attendance fields, and the invariant the TMC form's
- * `TOTAL HRS.` rests on.
- *
- * The TMC template sums each record's `total_hours` **after** rounding it, so
- * the printed total equals the sum of the per-record figures the student
- * already saw on their record card. If this file ever stops rounding the way
- * the card does, that agreement silently breaks and the college verifies a
- * number the app never showed. → [[PDF Export#Reuse the same calculations]]
- */
+/** Attendance arithmetic and duration formatting. */
 
+import { formatHours } from '@/utils/progressCalculator';
 import {
   computeDayMinutes,
   computeSessionMinutes,
   computeTotalMinutes,
   daySpan,
   emptySessions,
+  formatDuration,
   hasNoSessions,
   minutesToHours,
   minutesToTime,
@@ -36,8 +29,7 @@ describe('round2', () => {
     [0.1 + 0.2, 0.3],
     // Pinned deliberately. `1.005` is stored as 1.00499999999999989..., so
     // `x * 100` lands on 100.49999 and rounds down to 1. This is the known
-    // limit of `Math.round(x * 100) / 100`, not a bug, and the reason the
-    // template rounds the *sum* again rather than trusting the parts.
+    // limit of `Math.round(x * 100) / 100`.
     [1.005, 1],
   ])('round2(%p) is %p, not the raw float', (input, expected) => {
     expect(round2(input)).toBe(expected);
@@ -53,20 +45,26 @@ describe('round2', () => {
 
   it('recovers an exact total only because the sum is rounded too', () => {
     // 0.1 x 10 accumulates to 0.9999999999999999. Rounding each *part* does not
-    // help on its own — it is the accumulator that drifts. This is exactly the
-    // expression `buildDayRows` uses, and the reason for the outer `round2`:
-    //
-    //   round2(records.reduce((sum, r) => sum + round2(r.total_hours), 0))
-    //
-    // Removing the outer call would print 0.9999999999999999 on a signed form.
+    // help on its own — it is the accumulator that drifts.
     const parts = Array.from({ length: 10 }, () => 0.1);
     const naive = parts.reduce((a, b) => a + b, 0);
     const roundedPartsOnly = parts.reduce((a, b) => a + round2(b), 0);
-    const asTheTemplateComputesIt = round2(roundedPartsOnly);
 
     expect(naive).not.toBe(1);
     expect(roundedPartsOnly).not.toBe(1);
-    expect(asTheTemplateComputesIt).toBe(1);
+    expect(round2(roundedPartsOnly)).toBe(1);
+  });
+});
+
+describe('elapsed time display', () => {
+  it.each([[0, '0:00'], [65, '1:05'], [17490, '291:30']])(
+    'formats %i minutes without wrapping at 24 hours',
+    (minutes, expected) => expect(formatDuration(minutes)).toBe(expected),
+  );
+
+  it('converts decimal hours to actual minutes', () => {
+    expect(formatHours(8.5)).toBe('8:30');
+    expect(formatHours(8.25)).toBe('8:15');
   });
 });
 

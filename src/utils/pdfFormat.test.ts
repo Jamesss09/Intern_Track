@@ -56,4 +56,9 @@ describe('resolveRecordPdfMonth', () => {
     expect(resolveRecordPdfMonth('2027-01-24', '2026-12-05', [], null))
       .toEqual({ month: '2027-01-01', firstMonth: '2027-01-01', lastMonth: '2027-01-01' });
   });
+
+  it('keeps December selected after a refresh removes its last record', () => {
+    expect(resolveRecordPdfMonth('2027-10-01', '2027-11-30', ['2027-11-01'], '2027-12-17'))
+      .toEqual({ month: '2027-12-01', firstMonth: '2027-10-01', lastMonth: '2027-12-01' });
+  });
 });

@@ -20,7 +20,7 @@ jest.mock('expo-file-system', () => ({
 }));
 jest.mock('../../assets/OJT-Daily-Time-Record-Template.pdf', () => 1);
 
-const month = { format: 'tmc', monthIso: '2026-09-01' } as const;
+const month = { format: 'tmc', monthIso: '2027-11-30' } as const;
 const assetBytes = new Uint8Array(
   readFileSync(join(__dirname, '..', '..', 'assets', 'OJT-Daily-Time-Record-Template.pdf')),
 );
@@ -61,16 +61,16 @@ beforeEach(async () => {
   });
   recordId = await queries.insertTimeRecord(db, {
     internship_id: placementId,
-    date: '2026-09-05',
+    date: '2027-11-05',
     time_in: '08:00',
-    time_out: '12:00',
+    time_out: '12:25',
     am_time_in: '08:00',
-    am_time_out: '12:00',
+    am_time_out: '12:25',
     pm_time_in: null,
     pm_time_out: null,
     break_minutes: 0,
-    total_hours: 4,
-    total_minutes: 240,
+    total_hours: 4.42,
+    total_minutes: 265,
     notes: 'Original day',
   });
   jest.mocked(Asset.fromModule).mockReturnValue({
@@ -87,9 +87,12 @@ it('reuses unchanged PDF bytes for printing and regenerates after offline edits'
   const generate = createRecordPdfGenerator();
   const original = await generate(db, userId, placementId, month);
   expect(original.recordCount).toBe(1);
-  expect(original.totalMinutes).toBe(240);
+  expect(original.totalMinutes).toBe(265);
   const firstDrawing = await pageDrawing(original.base64);
-  expect(firstDrawing).toContain(hex('1 September 2026'));
+  expect(firstDrawing).toContain(`<${hex('November')}> Tj`);
+  expect(firstDrawing).not.toContain(hex('November 2027'));
+  expect(firstDrawing).toContain(`<${hex('4:25')}> Tj`);
+  expect(firstDrawing).not.toContain(`<${hex('4.42')}> Tj`);
   expect(firstDrawing).not.toContain(hex('Ongoing'));
   expect(firstDrawing).toContain(hex('Original day'));
 
@@ -109,17 +112,19 @@ it('reuses unchanged PDF bytes for printing and regenerates after offline edits'
   expect(await pageDrawing(withEditedProfile.base64)).toContain(hex('Updated Student'));
 
   await db.runAsync('UPDATE internships SET company_name = ?, end_date = ? WHERE id = ?',
-    'Updated Office', '2026-12-31', placementId);
+    'Updated Office', '2027-12-31', placementId);
   const withEditedPlacement = await generate(db, userId, placementId, month);
-  expect(await pageDrawing(withEditedPlacement.base64)).toContain(hex('Updated Office'));
-  expect(await pageDrawing(withEditedPlacement.base64)).toContain(hex('1 September 2026 - 31 December 2026'));
+  const updatedDrawing = await pageDrawing(withEditedPlacement.base64);
+  expect(updatedDrawing).toContain(hex('Updated Office'));
+  expect(updatedDrawing).toContain(`<${hex('November')}> Tj`);
+  expect(updatedDrawing).not.toContain(hex('31 December 2027'));
 });
 
 it('does not print a blank form for the wrong month or reuse it for the detailed log', async () => {
   const { db } = database;
   const generate = createRecordPdfGenerator();
   const official = await generate(db, userId, placementId, month);
-  await expect(generate(db, userId, placementId, { ...month, monthIso: '2026-10-01' }))
+  await expect(generate(db, userId, placementId, { ...month, monthIso: '2027-10-01' }))
     .rejects.toThrow(TmcMonthEmptyError);
 
   jest.mocked(Print.printToFileAsync).mockResolvedValue({ base64: 'cGRm', numberOfPages: 1, uri: '' });
@@ -127,6 +132,61 @@ it('does not print a blank form for the wrong month or reuse it for the detailed
   expect(detailed).not.toBe(official);
   expect(await generate(db, userId, placementId, { format: 'detail' })).toBe(detailed);
   expect(Print.printToFileAsync).toHaveBeenCalledTimes(1);
+  expect(Print.printToFileAsync).toHaveBeenCalledWith(expect.objectContaining({
+    html: expect.stringContaining('<td class="right">4:25</td>'),
+  }));
+});
+
+it('saves and prints the selected December form after generating November', async () => {
+  const { db } = database;
+  const decemberId = await queries.insertTimeRecord(db, {
+    internship_id: placementId,
+    date: '2027-12-01',
+    time_in: '09:00',
+    time_out: '13:30',
+    am_time_in: '09:00',
+    am_time_out: '13:30',
+    pm_time_in: null,
+    pm_time_out: null,
+    break_minutes: 0,
+    total_hours: 4.5,
+    total_minutes: 270,
+    notes: 'December attendance',
+  });
+  const generate = createRecordPdfGenerator();
+  const november = await generate(db, userId, placementId, month);
+  const selection = { format: 'tmc', monthIso: '2027-12-01' } as const;
+  const december = await generate(db, userId, placementId, selection);
+  expect(december.base64).not.toBe(november.base64);
+  expect(december.recordCount).toBe(1);
+  expect(december.totalMinutes).toBe(270);
+
+  const drawing = await pageDrawing(december.base64);
+  expect(drawing).toContain(`<${hex('December')}> Tj`);
+  expect(drawing).toContain(hex('December attendance'));
+  expect(drawing).not.toContain(`<${hex('November')}> Tj`);
+  expect(drawing).not.toContain(hex('Original day'));
+
+  const destination = { uri: 'content://documents/december', write: jest.fn().mockResolvedValue(undefined) };
+  const createFile = jest.fn().mockReturnValue(destination);
+  jest.mocked(Directory.pickDirectoryAsync).mockResolvedValue({
+    name: 'Documents',
+    list: () => [],
+    createFile,
+  } as unknown as Directory);
+  await expect(savePdf(december.base64, december.fileName)).resolves.toMatchObject({
+    status: 'saved',
+    file: { name: 'TMC-Daily-Time-Record-December-2027.pdf' },
+  });
+  expect(destination.write).toHaveBeenCalledWith(december.base64, { encoding: 'base64' });
+  await printPdf(december);
+  expect(Print.printAsync).toHaveBeenCalledWith({ uri: `data:application/pdf;base64,${december.base64}` });
+
+  await db.runAsync('UPDATE time_records SET notes = ? WHERE id = ?', 'Edited December attendance', decemberId);
+  const edited = await generate(db, userId, placementId, selection);
+  const editedDrawing = await pageDrawing(edited.base64);
+  expect(editedDrawing).toContain(`<${hex('December')}> Tj`);
+  expect(editedDrawing).toContain(hex('Edited December attendance'));
 });
 
 it('saves a revision without deleting or overwriting an earlier export', async () => {

@@ -14,9 +14,9 @@ import { listInternships } from '@/services/internshipService';
 import * as pdfService from '@/services/pdfService';
 import { listByInternship } from '@/services/timeRecordService';
 import type { Internship, TimeRecord, User } from '@/types';
-import { formatDateLong, monthLabel, shiftMonthIso, todayIso } from '@/utils/dateFormatter';
+import { formatDateLong, formatMonthName, monthLabel, shiftMonthIso, todayIso } from '@/utils/dateFormatter';
 import { formatHours, summarize } from '@/utils/progressCalculator';
-import { minutesToHours } from '@/utils/timeCalculator';
+import { formatDuration } from '@/utils/timeCalculator';
 import { courseBlock, OFFICIAL_FORM_ROWS } from '@/utils/tmcFormTemplate';
 import {
   RECORD_PDF_FORMAT_COPY,
@@ -201,6 +201,7 @@ function PlacementExport({ user, placement, lastSyncedAt, busy, setBusy }: {
   const ready = result?.records === records && result.documentKey === documentKey ? result : null;
   const emptyMonth = format === 'tmc' && included.length === 0 && months.size > 0;
   const copy = RECORD_PDF_FORMAT_COPY[format];
+  const selectedMonthLabel = format === 'tmc' ? monthLabel(month) : null;
   const previousMonth = shiftMonthIso(month, -1);
   const nextMonth = shiftMonthIso(month, 1);
 
@@ -235,7 +236,7 @@ function PlacementExport({ user, placement, lastSyncedAt, busy, setBusy }: {
       }
     } catch (error) {
       if (error instanceof pdfService.TmcMonthEmptyError) {
-        setChosenMonth(null);
+        setChosenMonth(month);
         setLoad(null);
         setRetry((value) => value + 1);
         Alert.alert('Attendance changed', error.message);
@@ -321,7 +322,10 @@ function PlacementExport({ user, placement, lastSyncedAt, busy, setBusy }: {
         <Text style={styles.cardTitle}>Included in this PDF</Text>
         <ListRow icon="person-outline" label="Student" value={user.full_name} />
         {format === 'tmc' ? (
-          <ListRow icon="school-outline" label="Course / Block" value={courseBlock(user) || 'Not set on your profile'} />
+          <>
+            <ListRow icon="calendar-outline" label="Period printed on form" value={formatMonthName(month)} />
+            <ListRow icon="school-outline" label="Course / Block" value={courseBlock(user) || 'Not set on your profile'} />
+          </>
         ) : (
           <ListRow icon="briefcase-outline" label="Position" value={placement.position} />
         )}
@@ -329,7 +333,7 @@ function PlacementExport({ user, placement, lastSyncedAt, busy, setBusy }: {
           icon="calendar-outline"
           label="Attendance"
           value={format === 'tmc'
-            ? `${days} of ${OFFICIAL_FORM_ROWS} rows filled · ${formatHours(summary.completed)} hrs`
+            ? `${days} of ${OFFICIAL_FORM_ROWS} rows filled · ${formatDuration(minutes)} hrs`
             : `${dayLabel(days)} · ${formatHours(summary.completed)} of ${formatHours(summary.required)} hrs`}
         />
         {included.length > 0 ? (
@@ -353,12 +357,13 @@ function PlacementExport({ user, placement, lastSyncedAt, busy, setBusy }: {
           <Text style={styles.cardTitle}>PDF ready</Text>
           <Text style={styles.muted}>
             {ready.pages} {ready.pages === 1 ? 'page' : 'pages'} · {dayLabel(ready.count)} ·{' '}
-            {formatHours(minutesToHours(ready.minutes))} hrs
+            {formatDuration(ready.minutes)} hrs
           </Text>
         </View>
       ) : null}
 
       <View style={styles.actions}>
+        {selectedMonthLabel ? <Text style={styles.muted}>Selected for export: {selectedMonthLabel}</Text> : null}
         {busy ? (
           <Text style={styles.muted} accessibilityLiveRegion="polite">
             {busy === 'print' ? 'Preparing print preview…' : busy === 'save' ? 'Preparing to save…' : 'Creating PDF…'}
@@ -389,7 +394,7 @@ function PlacementExport({ user, placement, lastSyncedAt, busy, setBusy }: {
           />
         )) : picker === 'attendance' ? included.map((record) => (
           <ListRow key={record.id} icon="calendar-outline" label={formatDateLong(record.date)}
-            value={`${formatHours(minutesToHours(record.total_minutes))} hrs`} />
+            value={`${formatDuration(record.total_minutes)} hrs`} />
         )) : null}
       </BottomSheet>
     </>

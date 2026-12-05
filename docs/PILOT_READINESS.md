@@ -109,7 +109,8 @@ device. Include a low-memory Android device if possible.
 - [ ] From Records → Print / Save OJT, time the first Create and subsequent
   Print preview on the same device. Edit a day offline, return to export, and
   confirm the updated PDF is saved as a new copy and leaves the first file intact.
-- [ ] Confirm a placement with no end date prints only its start date.
+- [ ] Confirm the official form's Period is just the exported month name and
+  the daily totals use hours and minutes (for example, `8:30`).
 
 ### Account lifecycle
 

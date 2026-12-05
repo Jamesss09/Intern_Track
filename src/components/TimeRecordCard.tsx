@@ -9,7 +9,8 @@ import {
   formatMonthAbbrev,
   formatTimeRange,
 } from '@/utils/dateFormatter';
-import { formatBreak, formatHours } from '@/utils/progressCalculator';
+import { formatBreak } from '@/utils/progressCalculator';
+import { formatDuration } from '@/utils/timeCalculator';
 
 interface TimeRecordCardProps {
   record: TimeRecord;
@@ -39,7 +40,7 @@ export const TimeRecordCard = ({ record, onPress, placement }: TimeRecordCardPro
   const { colors: c, elevation } = useTheme();
   const styles = useMemo(() => createStyles(c), [c]);
 
-  const hours = formatHours(record.total_hours);
+  const hours = formatDuration(record.total_minutes);
   const dateLabel = formatDateWithWeekday(record.date);
 
   /**

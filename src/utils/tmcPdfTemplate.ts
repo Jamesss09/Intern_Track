@@ -14,7 +14,7 @@ import {
   rgb,
 } from 'pdf-lib';
 import type { Internship, TimeRecord, User } from '@/types';
-import { formatDateLong } from './dateFormatter';
+import { formatMonthName } from './dateFormatter';
 import { buildDayRows, courseBlock, OFFICIAL_FORM_ROWS } from './tmcFormTemplate';
 
 export interface OfficialTmcPdfData {
@@ -165,11 +165,6 @@ const drawInCell = (
   });
 };
 
-const placementPeriod = (internship: Internship): string =>
-  internship.end_date
-    ? `${formatDateLong(internship.start_date)} - ${formatDateLong(internship.end_date)}`
-    : formatDateLong(internship.start_date);
-
 /**
  * Return a one-page filled copy of the original official form.
  *
@@ -207,7 +202,7 @@ export const fillOfficialTmcPdf = async (
   drawInCell(page, font, courseBlock(data.user), OFFICIAL_PDF_LAYOUT.info.courseBlock, {
     preferredSize: 8.5,
   });
-  drawInCell(page, font, placementPeriod(data.internship), OFFICIAL_PDF_LAYOUT.info.period, {
+  drawInCell(page, font, formatMonthName(data.monthIso), OFFICIAL_PDF_LAYOUT.info.period, {
     preferredSize: 8,
     minimumSize: 5,
   });

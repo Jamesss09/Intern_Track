@@ -26,11 +26,11 @@ import {
   TimeCalculationError,
   computeDayMinutes,
   daySpan,
-  minutesToHours,
+  formatDuration,
   SESSION_KEYS,
   type DaySessions,
 } from '@/utils/timeCalculator';
-import { formatBreak, formatHours } from '@/utils/progressCalculator';
+import { formatBreak } from '@/utils/progressCalculator';
 import { formatDateWithWeekday, formatTime12h, todayIso } from '@/utils/dateFormatter';
 import {
   DateRestrictionError,
@@ -377,7 +377,7 @@ export default function AddRecordScreen() {
           </View>
 
           <Text style={[styles.previewValue, preview === null && styles.previewInvalid]}>
-            {preview === null ? '-' : `${formatHours(minutesToHours(preview))} hrs`}
+            {preview === null ? '-' : `${formatDuration(preview)} hrs`}
           </Text>
 
           {spanLabel ? <Text style={styles.previewSpan}>{spanLabel}</Text> : null}

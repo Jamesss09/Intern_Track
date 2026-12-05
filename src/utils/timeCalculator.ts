@@ -39,6 +39,15 @@ export const minutesToTime = (minutes: number): string => {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 };
 
+/** Format elapsed minutes as `H:MM`, without wrapping long totals at midnight. */
+export const formatDuration = (minutes: number): string => {
+  const rounded = Math.round(Math.abs(minutes));
+  const hours = Math.floor(rounded / MINUTES_PER_HOUR);
+  const remainder = rounded % MINUTES_PER_HOUR;
+  const sign = minutes < 0 && rounded !== 0 ? '-' : '';
+  return `${sign}${hours}:${String(remainder).padStart(2, '0')}`;
+};
+
 /**
  * Duration in minutes worked, after removing the unpaid break.
  *

@@ -245,7 +245,7 @@ describe('buildDayRows — the AM/PM rule', () => {
     // theory that the school's form does that for a straight shift. A student
     // working 08:00–17:00 then read as having worked 08:00–17:00 *and*
     // 08:00–17:00: eighteen hours on a form whose own TOTAL HRS. column said
-    // 8.00. A supervisor checking a form they are about to sign reads those
+    // 8:00. A supervisor checking a form they are about to sign reads those
     // cells, not the total, and the row is the first thing they query.
     const [day] = buildDayRows('2026-09-01', [rec('2026-09-01')]);
 
@@ -254,7 +254,7 @@ describe('buildDayRows — the AM/PM rule', () => {
       amOut: '5:00',
       pmIn: null,
       pmOut: null,
-      totalHours: '8.00',
+      totalHours: '8:00',
     });
   });
 
@@ -405,32 +405,27 @@ describe('buildDayRows — the AM/PM rule', () => {
 
   it('sums a split day rather than reporting one half of it', () => {
     const rows = buildDayRows('2026-09-01', [
-      rec('2026-09-01', { time_in: '08:00', time_out: '12:00', total_hours: 4 }),
-      rec('2026-09-01', { time_in: '13:00', time_out: '17:00', total_hours: 4 }),
+      rec('2026-09-01', { time_in: '08:00', time_out: '12:00', total_minutes: 240, total_hours: 4 }),
+      rec('2026-09-01', { time_in: '13:00', time_out: '17:00', total_minutes: 240, total_hours: 4 }),
     ]);
 
-    expect(rows[0].totalHours).toBe('8.00');
+    expect(rows[0].totalHours).toBe('8:00');
   });
 
   it('totals a single record’s two sessions once, not twice', () => {
-    // The total is the record's own `total_hours`, never a sum over the printed
-    // cells. Those two are the same number here only because the cells no longer
-    // repeat a session — see the straight-shift history above.
-    const [day] = buildDayRows('2026-09-01', [splitRec({ total_hours: 8 })]);
+    // Use the stored duration rather than deriving it from the printed cells.
+    const [day] = buildDayRows('2026-09-01', [splitRec()]);
 
-    expect(day.totalHours).toBe('8.00');
+    expect(day.totalHours).toBe('8:00');
   });
 
-  it('sums after rounding each record, so float error cannot leak in', () => {
-    // 0.1 + 0.2 === 0.30000000000000004 in binary floating point. Rounding each
-    // contribution first is what keeps the printed total equal to the sum of the
-    // per-record figures the student already saw.
+  it('sums exact minutes across a split day and carries minutes over one hour', () => {
     const rows = buildDayRows('2026-09-01', [
-      rec('2026-09-01', { time_in: '08:00', time_out: '08:10', total_hours: 0.1 }),
-      rec('2026-09-01', { time_in: '09:00', time_out: '09:20', total_hours: 0.2 }),
+      rec('2026-09-01', { time_in: '08:00', time_out: '08:25', total_minutes: 25, total_hours: 0.42 }),
+      rec('2026-09-01', { time_in: '13:00', time_out: '13:40', total_minutes: 40, total_hours: 0.67 }),
     ]);
 
-    expect(rows[0].totalHours).toBe('0.30');
+    expect(rows[0].totalHours).toBe('1:05');
   });
 
   it('ignores records outside the month it was asked for', () => {
@@ -655,10 +650,14 @@ describe('buildTmcFormHtml — the document', () => {
     expect(html).toContain('src="data:image/png;base64,AAAA"');
   });
 
-  it('uses only the start date when the placement has no end date', () => {
-    const html = render({ internship: internship({ start_date: '2026-09-01', end_date: null }) });
-    expect(html).toContain('<td>1 September 2026</td>');
-    expect(html).not.toContain('Ongoing');
+  it('prints only the selected month name in Period, regardless of placement dates', () => {
+    const html = render({
+      monthIso: '2027-11-30',
+      internship: internship({ start_date: '2027-08-01', end_date: '2027-12-31' }),
+    });
+    expect(html).toContain('<td>November</td>');
+    expect(html).not.toContain('November 2027');
+    expect(html).not.toContain('December 2027');
   });
 });
 

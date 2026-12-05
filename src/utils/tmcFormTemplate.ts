@@ -27,9 +27,8 @@
 
 import type { Internship, TimeRecord, User } from '@/types';
 import { escapeHtml } from './htmlTemplate';
-import { formatDateLong, formatTimeNoMeridiem, parseIsoDate } from './dateFormatter';
-import { formatHours } from './progressCalculator';
-import { round2 } from './timeCalculator';
+import { formatMonthName, formatTimeNoMeridiem, parseIsoDate } from './dateFormatter';
+import { formatDuration } from './timeCalculator';
 
 /** The college's banner blue, and the darker wedge that angles in from the left. */
 const BRAND = '#1F3C88';
@@ -199,10 +198,8 @@ const halfOf = (record: TimeRecord, half: 'am' | 'pm', substitute: boolean): Hal
  *    the latest fills PM. `sorted[0]` and `sorted[last]` are the same element
  *    when there is one record, so this degrades to the case above for free.
  *
- * `total_hours` is summed, not taken from one row, because it is the day's hours
- * and a split day has two contributions. It is summed **after** rounding each row
- * to 2dp, matching what the student sees on the record card, so the printed
- * number cannot drift from the on-screen one by float error.
+ * Sum the stored integer minutes before formatting the duration, so a split
+ * day includes both contributions without rounding decimal hours.
  */
 export const buildDayRows = (monthIso: string, records: TimeRecord[]): TmcDayRow[] => {
   const target = parseIsoDate(monthIso);
@@ -216,7 +213,7 @@ export const buildDayRows = (monthIso: string, records: TimeRecord[]): TmcDayRow
     /*
      * Keyed on the whole month, not just the day of the month.
      *
-     * `generateTmcFormPdf` pre-filters with `listMonthRecords`, so in practice
+     * The PDF service pre-filters with `listMonthRecords`, so in practice
      * nothing out of range ever arrives. But this function is exported, and
      * keying on the day alone means a stray 1 October record would land on
      * 1 September — a silently wrong cell on a document a supervisor signs,
@@ -281,11 +278,7 @@ export const buildDayRows = (monthIso: string, records: TimeRecord[]): TmcDayRow
       // out from the other — a session that was never worked.
       pmIn: afternoon.in,
       pmOut: afternoon.out,
-      totalHours: formatHours(
-        round2(
-          sorted.reduce((sum, r) => sum + round2(r.total_hours), 0),
-        ),
-      ),
+      totalHours: formatDuration(sorted.reduce((sum, record) => sum + record.total_minutes, 0)),
       experience,
     };
   });
@@ -327,11 +320,6 @@ export const courseBlock = (user: User): string => {
   // empty form is for.
   return course || second;
 };
-
-const period = (internship: Internship): string =>
-  internship.end_date
-    ? `${formatDateLong(internship.start_date)} - ${formatDateLong(internship.end_date)}`
-    : formatDateLong(internship.start_date);
 
 const dayRowHtml = (row: TmcDayRow): string => `
           <tr>
@@ -596,7 +584,7 @@ export const buildTmcFormHtml = (data: TmcFormData): string => {
       <th>COURSE/BLOCK</th>
       <td>${escapeHtml(courseBlock(user))}</td>
       <th>PERIOD</th>
-      <td>${escapeHtml(period(internship))}</td>
+      <td>${escapeHtml(formatMonthName(monthIso))}</td>
     </tr>
   </table>
 

@@ -5,7 +5,7 @@
  * with the on-screen total. See vault note `Architecture` -> "Decision 4".
  */
 
-import { round2 } from './timeCalculator';
+import { formatDuration, MINUTES_PER_HOUR, round2 } from './timeCalculator';
 
 export interface ProgressSummary {
   completed: number;
@@ -48,8 +48,8 @@ export const summarize = (
   };
 };
 
-/** `291` -> `"291.00"`. Always two decimals so columns align in the PDF. */
-export const formatHours = (hours: number): string => round2(hours).toFixed(2);
+/** Convert decimal hours to an elapsed `H:MM` display, e.g. `8.5` -> `"8:30"`. */
+export const formatHours = (hours: number): string => formatDuration(hours * MINUTES_PER_HOUR);
 
 /** Break a duration into a human phrase, e.g. `60` -> `"1 hr"`, `90` -> `"1 hr 30 min"`. */
 export const formatBreak = (breakMinutes: number): string => {

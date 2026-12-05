@@ -48,10 +48,16 @@ export const resolveRecordPdfMonth = (
   const earliestLogged = loggedMonthsNewestFirst.at(-1) ?? startMonth;
   const firstMonth = earliestLogged < startMonth ? earliestLogged : startMonth;
   const lastMonth = [startMonth, currentMonth, latestLogged ?? currentMonth].sort()[2];
-  const month = chosenMonth && chosenMonth >= firstMonth && chosenMonth <= lastMonth
-    ? chosenMonth
-    : latestLogged ?? lastMonth;
-  return { month, firstMonth, lastMonth };
+  if (!chosenMonth) return { month: latestLogged ?? lastMonth, firstMonth, lastMonth };
+
+  // An edit or a sync can remove the last record in the selected month.
+  // Keep that selection visible so the user can decide where to export next.
+  const month = startOfMonthIso(chosenMonth);
+  return {
+    month,
+    firstMonth: month < firstMonth ? month : firstMonth,
+    lastMonth: month > lastMonth ? month : lastMonth,
+  };
 };
 
 export const RECORD_PDF_FORMAT_COPY: Record<RecordPdfFormat, RecordPdfFormatCopy> = {

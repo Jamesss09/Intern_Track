@@ -47,8 +47,6 @@ describe('formatTimeNoMeridiem', () => {
   });
 
   it('separates with a colon, never a full stop', () => {
-    // Asked for directly, because `8.00` next to a `TOTAL HRS.` of `8.00` is the
-    // kind of ambiguity that survives a print and gets queried by a supervisor.
     for (const t of ['08:00', '17:30', '00:05', '12:45']) {
       expect(formatTimeNoMeridiem(t)).toMatch(/^\d{1,2}:\d{2}$/);
     }
