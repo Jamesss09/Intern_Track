@@ -56,14 +56,14 @@ export default function SyncConflictsScreen() {
   const choose = (conflict: SyncConflict, resolution: SyncConflictResolution) => {
     const local = resolution === 'keep_local';
     Alert.alert(
-      local ? 'Keep this device’s version?' : 'Use the cloud version?',
+      local ? 'Keep this device’s version?' : 'Use the account version?',
       local
-        ? 'Your local version will replace the newer cloud version on the next sync.'
-        : 'The cloud version will replace this device’s local version.',
+        ? 'This device’s version will replace the one saved to your account.'
+        : 'The version saved to your account will replace the one on this device.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
-          text: local ? 'Keep this device' : 'Use cloud',
+          text: local ? 'Keep this device' : 'Use account version',
           style: local ? 'default' : 'destructive',
           onPress: () => {
             if (!user) return;
@@ -71,10 +71,10 @@ export default function SyncConflictsScreen() {
             void syncService
               .resolveConflict(user.id, conflict.id, resolution)
               .then(load)
-              .catch((error) => {
+              .catch(() => {
                 Alert.alert(
-                  'Could not resolve conflict',
-                  error instanceof Error ? error.message : 'Please try again.',
+                  'Could not save your choice',
+                  'Please try again.',
                 );
               })
               .finally(() => setResolving(null));
@@ -86,16 +86,14 @@ export default function SyncConflictsScreen() {
 
   return (
     <View style={styles.flex}>
-      <ScreenHeader title="Sync conflicts" onBack={() => router.back()} />
+      <ScreenHeader title="Review changes" onBack={() => router.back()} />
       <ScrollView contentContainerStyle={styles.container}>
         <Text style={styles.intro}>
-          Both versions are preserved until you choose. InternTrack never overwrites a conflicting
-          record automatically.
+          Both versions are kept until you choose which one to use.
         </Text>
         {conflicts.length === 0 ? (
           <View style={[styles.card, elevation.sm]}>
-            <Text style={styles.title}>No unresolved conflicts</Text>
-            <Text style={styles.muted}>Your local and cloud records agree.</Text>
+            <Text style={styles.title}>No changes to review</Text>
           </View>
         ) : (
           conflicts.map((conflict) => (
@@ -103,7 +101,7 @@ export default function SyncConflictsScreen() {
               <Text style={styles.title}>{labelFor(conflict.entity_type)}</Text>
               <Text style={styles.muted}>{detailFor(conflict)}</Text>
               <Text style={styles.muted}>
-                A newer cloud version was found while this device had an unsynchronized change.
+                This device and your account have different versions.
               </Text>
               <Button
                 label="Keep this device"
@@ -113,7 +111,7 @@ export default function SyncConflictsScreen() {
                 fullWidth
               />
               <Button
-                label="Use cloud version"
+                label="Use account version"
                 onPress={() => choose(conflict, 'keep_remote')}
                 disabled={resolving !== null}
                 variant="secondary"

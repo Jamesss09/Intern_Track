@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Link, router, useIsFocused } from 'expo-router';
+import { Link, router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { BottomSheet } from '@/components/BottomSheet';
 import { Button } from '@/components/FormField';
@@ -17,7 +17,7 @@ import type { Internship, TimeRecord, User } from '@/types';
 import { formatDateLong, formatMonthName, monthLabel, shiftMonthIso, todayIso } from '@/utils/dateFormatter';
 import { formatHours, summarize } from '@/utils/progressCalculator';
 import { formatDuration } from '@/utils/timeCalculator';
-import { courseBlock, OFFICIAL_FORM_ROWS } from '@/utils/tmcFormTemplate';
+import { courseBlock } from '@/utils/tmcFormTemplate';
 import {
   RECORD_PDF_FORMAT_COPY,
   resolveRecordPdfMonth,
@@ -34,6 +34,11 @@ const dayLabel = (count: number) => `${count} ${count === 1 ? 'day' : 'days'}`;
 
 export default function PrintRecordsScreen() {
   const { user, status, internship: activePlacement, sync } = useApp();
+  const params = useLocalSearchParams<{ placementId?: string; month?: string }>();
+  const requestedPlacementId = Number(params.placementId);
+  const requestedMonth = typeof params.month === 'string' && /^\d{4}-(0[1-9]|1[0-2])-01$/.test(params.month)
+    ? params.month
+    : null;
   const focused = useIsFocused();
   const { colors, elevation } = useTheme();
   const styles = useMemo(() => createStyles(colors), [colors]);
@@ -60,7 +65,7 @@ export default function PrintRecordsScreen() {
     ? load.data.placements
     : null;
   const loadFailed = load && 'error' in load;
-  const placement = placements?.find((item) => item.id === placementId) ?? placements?.[0];
+  const placement = placements?.find((item) => item.id === (placementId ?? requestedPlacementId)) ?? placements?.[0];
 
   return (
     <View style={styles.flex}>
@@ -93,6 +98,7 @@ export default function PrintRecordsScreen() {
               key={placement.id}
               user={user}
               placement={placement}
+              initialMonth={placementId === null && placement.id === requestedPlacementId ? requestedMonth : null}
               lastSyncedAt={lastSyncedAt}
               busy={busy}
               setBusy={setBusy}
@@ -128,9 +134,10 @@ export default function PrintRecordsScreen() {
   );
 }
 
-function PlacementExport({ user, placement, lastSyncedAt, busy, setBusy }: {
+function PlacementExport({ user, placement, initialMonth, lastSyncedAt, busy, setBusy }: {
   user: User;
   placement: Internship;
+  initialMonth: string | null;
   lastSyncedAt: string | null;
   busy: Action | null;
   setBusy: (action: Action | null) => void;
@@ -142,7 +149,7 @@ function PlacementExport({ user, placement, lastSyncedAt, busy, setBusy }: {
   const [load, setLoad] = useState<Load<TimeRecord[]>>(null);
   const [retry, setRetry] = useState(0);
   const [format, setFormat] = useState<RecordPdfFormat>('tmc');
-  const [chosenMonth, setChosenMonth] = useState<string | null>(null);
+  const [chosenMonth, setChosenMonth] = useState(initialMonth);
   const [picker, setPicker] = useState<'months' | 'attendance' | null>(null);
   const exporting = useRef(false);
   const [generatePdf] = useState(pdfService.createRecordPdfGenerator);
@@ -201,7 +208,6 @@ function PlacementExport({ user, placement, lastSyncedAt, busy, setBusy }: {
   const ready = result?.records === records && result.documentKey === documentKey ? result : null;
   const emptyMonth = format === 'tmc' && included.length === 0 && months.size > 0;
   const copy = RECORD_PDF_FORMAT_COPY[format];
-  const selectedMonthLabel = format === 'tmc' ? monthLabel(month) : null;
   const previousMonth = shiftMonthIso(month, -1);
   const nextMonth = shiftMonthIso(month, 1);
 
@@ -231,7 +237,7 @@ function PlacementExport({ user, placement, lastSyncedAt, busy, setBusy }: {
         const outcome = await pdfService.savePdf(generated.base64, generated.fileName);
         if (outcome.status === 'saved') {
           const { name, location } = outcome.file;
-          Alert.alert('PDF saved', `${name}\n\n${location}.\n\nAny earlier copies remain unchanged.`);
+          Alert.alert('PDF saved', `${name}\n\n${location}`);
         }
       }
     } catch (error) {
@@ -329,13 +335,6 @@ function PlacementExport({ user, placement, lastSyncedAt, busy, setBusy }: {
         ) : (
           <ListRow icon="briefcase-outline" label="Position" value={placement.position} />
         )}
-        <ListRow
-          icon="calendar-outline"
-          label="Attendance"
-          value={format === 'tmc'
-            ? `${days} of ${OFFICIAL_FORM_ROWS} rows filled · ${formatDuration(minutes)} hrs`
-            : `${dayLabel(days)} · ${formatHours(summary.completed)} of ${formatHours(summary.required)} hrs`}
-        />
         {included.length > 0 ? (
           <Button label={`View included dates (${days})`} onPress={() => setPicker('attendance')} variant="ghost" />
         ) : (
@@ -345,10 +344,8 @@ function PlacementExport({ user, placement, lastSyncedAt, busy, setBusy }: {
               : 'No days have been logged for this placement. The PDF will have no attendance entries.'}
           </Text>
         )}
-        <Text style={styles.muted}>Uses records saved on this device, including changes waiting to sync.</Text>
         <Text style={styles.muted}>
-          To correct a saved PDF, edit the day in Records or update your profile or OJT details,
-          then save a new copy.
+          To correct a PDF, update your records, profile, or OJT details, then save a new copy.
         </Text>
       </View>
 
@@ -363,7 +360,14 @@ function PlacementExport({ user, placement, lastSyncedAt, busy, setBusy }: {
       ) : null}
 
       <View style={styles.actions}>
-        {selectedMonthLabel ? <Text style={styles.muted}>Selected for export: {selectedMonthLabel}</Text> : null}
+        <View style={styles.summary} accessibilityLiveRegion="polite">
+          <Text style={styles.cardTitle}>{format === 'tmc' ? monthLabel(month) : 'Entire placement'}</Text>
+          <Text style={styles.muted}>
+            {dayLabel(days)} logged · {format === 'tmc'
+              ? `${formatDuration(minutes)} hrs total`
+              : `${formatHours(summary.completed)} of ${formatHours(summary.required)} hrs`}
+          </Text>
+        </View>
         {busy ? (
           <Text style={styles.muted} accessibilityLiveRegion="polite">
             {busy === 'print' ? 'Preparing print preview…' : busy === 'save' ? 'Preparing to save…' : 'Creating PDF…'}
@@ -467,4 +471,5 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
     },
     monthLabel: { flex: 1, textAlign: 'center', fontSize: fontSize.md, fontWeight: fontWeight.bold, color: c.text },
     actions: { gap: spacing.md },
+    summary: { gap: spacing.xs },
   });

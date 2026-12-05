@@ -161,10 +161,9 @@ export default function LoginScreen() {
           </Text>
 
           <View style={styles.noReset}>
-            <Ionicons name="cloud-outline" size={14} color={c.textMuted} />
+            <Ionicons name="information-circle-outline" size={14} color={c.textMuted} />
             <Text style={styles.noResetText}>
-              Signing in requires internet. Stay signed in on this device to log days and export
-              your records offline.
+              Stay signed in to log days and export records offline.
             </Text>
           </View>
         </View>

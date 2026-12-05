@@ -10,7 +10,6 @@ import { Link, useFocusEffect } from 'expo-router';
 import { useApp } from '@/hooks/useApp';
 import { useTheme } from '@/hooks/useTheme';
 import { Button } from '@/components/FormField';
-import { ActionTile } from '@/components/ActionTile';
 import { Avatar } from '@/components/Avatar';
 import { resolveAvatarUri } from '@/services/avatarService';
 import { EmptyState } from '@/components/EmptyState';
@@ -84,31 +83,7 @@ export default function DashboardScreen() {
     }
   }, [refreshSummary, load]);
 
-  /**
-   * First name only, for the greeting.
-   *
-   * The full name is on the line directly below, so greeting with all of it
-   * repeats what the user can already read — and at display size it wraps to two
-   * lines on a 320 dp screen. The `?? ''` keeps the greeting to one line if the
-   * name is empty, rather than rendering "Hi there, !".
-   */
   const firstName = firstNameOf(user?.full_name ?? '');
-
-  /**
-   * The mockup's hero third line is a course and year. Both are optional on the
-   * user record, so this falls back to the placement, which always exists.
-   */
-  const identity = [user?.course, user?.year_level].filter(Boolean).join(' · ');
-
-  /**
-   * The old header put the company in the title bar, and this hero replaced it.
-   * Dropping the placement entirely would lose information the Dashboard has
-   * always shown, so it gets its own line rather than being folded into the
-   * course — a student can have a course but no placement text worth showing.
-   */
-  const placement = internship
-    ? [internship.position, `at ${internship.company_name}`].filter(Boolean).join(' ')
-    : '';
 
   return (
     <ScrollView
@@ -127,20 +102,11 @@ export default function DashboardScreen() {
         <View style={styles.heroInner}>
           <View style={styles.heroText}>
             <Text style={styles.greeting} numberOfLines={1}>
-              {`Hi there, ${firstName}! 👋`}
+              {firstName ? `Hi, ${firstName}!` : 'Welcome!'}
             </Text>
-            <Text style={styles.name} numberOfLines={1}>
-              {user?.full_name ?? 'there'}
-            </Text>
-            <Text style={styles.overview}>Here&apos;s an overview of your OJT progress.</Text>
-            {identity ? (
-              <Text style={styles.identity} numberOfLines={1}>
-                {identity}
-              </Text>
-            ) : null}
-            {placement ? (
+            {internship ? (
               <Text style={styles.placement} numberOfLines={1}>
-                {placement}
+                {internship.company_name}
               </Text>
             ) : null}
           </View>
@@ -189,67 +155,33 @@ export default function DashboardScreen() {
           */}
           <View style={[styles.card, styles.progressCard, elevation.md]}>
             <View style={styles.progressHeader}>
-              <Text style={styles.cardTitle}>Your OJT Progress</Text>
+              <Text style={styles.cardTitle}>Today</Text>
+              <Text style={styles.muted}>
+                {today ? `${formatHours(today.total_hours)} hrs logged` : 'No hours logged yet'}
+              </Text>
+            </View>
+            <Link href="/add-record" asChild>
+              <Button label="Log a Day" onPress={() => {}} fullWidth />
+            </Link>
+
+            <View style={styles.progressHeader}>
+              <Text style={styles.cardTitle}>OJT progress</Text>
               <Text style={styles.percent}>{summary.percent.toFixed(0)}%</Text>
             </View>
-
+            <Text style={styles.muted}>
+              {formatHours(summary.completed)} of {formatHours(summary.required)} required hours completed
+            </Text>
             <ProgressBar progress={summary.percent} height={10} showLabel={false} />
-
-            <View style={styles.figures}>
-              <Figure
-                value={formatHours(summary.completed)}
-                caption="Completed"
-                tone="accent"
-                lead
-              />
-              <Figure value={formatHours(summary.remaining)} caption="Remaining" />
-              <Figure value={formatHours(summary.required)} caption="Required" />
-            </View>
-          </View>
-
-          <View style={styles.grid}>
-            <View style={styles.gridRow}>
-              <Link href="/add-record" asChild>
-                <ActionTile
-                  icon="add-circle-outline"
-                  title="Track Hours"
-                  subtitle="Log a worked day"
-                  onPress={() => {}}
-                />
-              </Link>
-              <Link href="/records" asChild>
-                <ActionTile
-                  icon="document-text-outline"
-                  title="View Records"
-                  subtitle="Browse your entries"
-                  onPress={() => {}}
-                />
-              </Link>
-            </View>
-
-            <View style={styles.gridRow}>
-              <Link href="/(tabs)/progress" asChild>
-                <ActionTile
-                  icon="stats-chart-outline"
-                  title="Progress"
-                  subtitle="Hours and breakdown"
-                  onPress={() => {}}
-                />
-              </Link>
-            </View>
           </View>
 
           <View style={[styles.card, elevation.sm]}>
             <View style={styles.activityHeader}>
               <Text style={styles.cardTitle}>Recent Activity</Text>
-              {today ? (
-                <Text style={styles.todayPill}>{formatHours(today.total_hours)}h today</Text>
-              ) : null}
             </View>
 
             {recent.length === 0 ? (
               <Text style={styles.activityEmpty}>
-                Nothing logged yet. Tap Track Hours to record your first day.
+                Your logged days will appear here.
               </Text>
             ) : (
               recent.map((record, index) => (
@@ -272,42 +204,16 @@ export default function DashboardScreen() {
                 </View>
               ))
             )}
+            {recent.length > 0 ? (
+              <Link href="/records" asChild>
+                <Button label="View all records" onPress={() => {}} variant="ghost" fullWidth />
+              </Link>
+            ) : null}
           </View>
         </>
       )}
       </View>
     </ScrollView>
-  );
-}
-
-/** One of the three hour figures under the progress bar. */
-function Figure({
-  value,
-  caption,
-  tone = 'default',
-  lead = false,
-}: {
-  value: string;
-  caption: string;
-  tone?: 'default' | 'accent';
-  /** The completed figure is the one the screen exists to show. */
-  lead?: boolean;
-}) {
-  const { colors: c } = useTheme();
-  const styles = useMemo(() => createStyles(c), [c]);
-
-  return (
-    <View style={styles.figure}>
-      <View style={styles.figureValueRow}>
-        <Text style={[styles.figureValue, lead && styles.figureValueLead, tone === 'accent' && styles.figureValueAccent]}>
-          {value}
-        </Text>
-        <Text style={styles.figureUnit}>h</Text>
-      </View>
-      <Text style={styles.figureCaption} numberOfLines={1}>
-        {caption}
-      </Text>
-    </View>
   );
 }
 
@@ -360,41 +266,8 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       color: c.onBrand,
       lineHeight: scaledLine(fontSize.display, 1.1),
     },
-    /**
-     * The full name, demoted from display size.
-     *
-     * It is still here rather than dropped: it is what the school expects on the
-     * printed record, and the greeting truncates a long name. Same token as
-     * `identity` — both are the secondary "who are you" lines.
-     */
-    name: {
-      fontSize: fontSize.sm,
-      color: c.onBrand,
-      opacity: 0.75,
-    },
-    /**
-     * `onBrand` at 0.75, matching every other secondary line on the band. That
-     * is the floor for legible text on `brandDark` — going dimmer drops under
-     * 4.5:1 — so it is stated once here rather than dimmed further to
-     * distinguish it from `name`.
-     */
-    overview: {
-      fontSize: fontSize.xs,
-      color: c.onBrand,
-      opacity: 0.75,
-    },
-    identity: {
-      fontSize: fontSize.sm,
-      color: c.onBrand,
-      opacity: 0.75,
-    },
-    /**
-     * Dimmer than `identity` so the two lines still read as a hierarchy, but
-     * `onBrand` at 0.75 is the floor for legible text on the band — going lower
-     * would drop under 4.5:1, so the step is made with size and weight instead.
-     */
     placement: {
-      fontSize: fontSize.xs,
+      fontSize: fontSize.sm,
       color: c.onBrand,
       opacity: 0.75,
     },
@@ -433,39 +306,7 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       color: c.primary,
     },
 
-    figures: {
-      flexDirection: 'row',
-      gap: spacing.md,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: c.border,
-      paddingTop: spacing.md,
-    },
-    figure: { flex: 1, gap: 2 },
-    figureValueRow: { flexDirection: 'row', alignItems: 'baseline', gap: 1 },
-    figureValue: {
-      ...NUMERIC,
-      fontSize: fontSize.lg,
-      fontWeight: fontWeight.bold,
-      color: c.text,
-    },
-    figureValueLead: { fontSize: fontSize.xl },
-    /** The mockup's orange "291h Completed" figure. */
-    figureValueAccent: { color: c.accent },
-    /**
-     * `textMuted`, not `textSubtle`: the unit is 11 px text, and `textSubtle`
-     * measures 3.53:1 on `surface` in light mode and 4.22:1 in dark — under the
-     * 4.5:1 floor for normal text in both. `textMuted` gives 6.8:1 / 7.3:1.
-     */
-    figureUnit: { ...NUMERIC, fontSize: fontSize.xs, color: c.textMuted },
-    figureCaption: {
-      fontSize: fontSize.xs,
-      color: c.textMuted,
-    },
-
-    // No horizontal margins here: `section` already supplies the inset, and
-    // stacking both would double it.
-    grid: { gap: spacing.md, marginBottom: spacing.lg },
-    gridRow: { flexDirection: 'row', gap: spacing.md },
+    muted: { fontSize: fontSize.sm, color: c.textMuted, flexShrink: 1 },
 
     activityHeader: {
       flexDirection: 'row',
@@ -473,17 +314,6 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       justifyContent: 'space-between',
       gap: spacing.sm,
       marginBottom: spacing.xs,
-    },
-    todayPill: {
-      ...NUMERIC,
-      fontSize: fontSize.xs,
-      fontWeight: fontWeight.semibold,
-      color: c.success,
-      backgroundColor: c.successSoft,
-      borderRadius: radius.pill,
-      paddingHorizontal: spacing.sm,
-      paddingVertical: 3,
-      overflow: 'hidden',
     },
     hairline: {
       height: StyleSheet.hairlineWidth,

@@ -43,14 +43,14 @@ const APP_VERSION = Constants.expoConfig?.version ?? 'Unknown';
  * scroll of unrelated cards.
  */
 export default function SettingsScreen() {
-  const { internship, summary, deleteAccount, sync } = useApp();
+  const { internship, deleteAccount, sync } = useApp();
   const { colors: c, elevation, mode, preference, setPreference } = useTheme();
   const styles = useMemo(() => createStyles(c), [c]);
 
   const confirmDelete = () => {
     Alert.alert(
-      'Delete everything?',
-      `This permanently removes your Supabase account, your OJT details, and every logged record from this device and the cloud. It cannot be undone. Open Records to save a PDF first if you need a copy.`,
+      'Delete your InternTrack account?',
+      'This permanently deletes your account, OJT details, and logged days from this device and your online account. Save a PDF from Records first if you need a copy.',
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Delete permanently', style: 'destructive', onPress: () => void deleteAccount() },
@@ -97,7 +97,6 @@ export default function SettingsScreen() {
           ) : null}
         </View>
 
-        {/* 2 — OJT Details */}
         <View style={[styles.card, elevation.sm]}>
           <Text style={styles.cardTitle}>OJT details</Text>
           {internship ? (
@@ -118,37 +117,6 @@ export default function SettingsScreen() {
                   internship.end_date ? formatShortDate(internship.end_date) : 'Ongoing'
                 }`}
               />
-              {summary ? (
-                <>
-                  <ListRow
-                    icon="checkmark-circle-outline"
-                    label="Days logged"
-                    value={String(summary.dayCount)}
-                  />
-                  {/*
-                    Completed / remaining / required are read from the same
-                    `summary` the Progress tab and the PDF both use, so the three
-                    numbers cannot disagree. `remaining` is already clamped at 0
-                    by `summarize`, so a student who over-completes sees 0 rather
-                    than a negative balance.
-                  */}
-                  <ListRow
-                    icon="trending-up-outline"
-                    label="Completed"
-                    value={`${formatHours(summary.completed)} hrs`}
-                  />
-                  <ListRow
-                    icon="hourglass-outline"
-                    label="Remaining"
-                    value={`${formatHours(summary.remaining)} hrs`}
-                  />
-                  <ListRow
-                    icon="flag-outline"
-                    label="Required"
-                    value={`${formatHours(summary.required)} hrs`}
-                  />
-                </>
-              ) : null}
               <Link href="/internship-setup" asChild>
                 <Button
                   label="Edit OJT Details"
@@ -168,7 +136,6 @@ export default function SettingsScreen() {
           )}
         </View>
 
-        {/* 3 — Security */}
         <View style={[styles.card, elevation.sm]}>
           <Text style={styles.cardTitle}>Security</Text>
           <Link href="/change-password" asChild>
@@ -178,58 +145,28 @@ export default function SettingsScreen() {
               onPress={() => {}}
             />
           </Link>
-          <ListRow
-            icon="finger-print-outline"
-            label="Two-factor verification"
-            value="Not enabled"
-          />
-          <Text style={styles.muted}>
-            Password recovery links are sent to your account email and open securely in
-            InternTrack.
-          </Text>
         </View>
 
-        {/* 4 — Data & Account */}
         <View style={[styles.card, elevation.sm]}>
-          <Text style={styles.cardTitle}>Data &amp; account</Text>
-          <Text style={styles.muted}>
-            Log days and export PDFs offline after signing in on this device. Sign-in and cloud
-            account changes need an internet connection.
-          </Text>
-          <ListRow
-            icon={
-              sync.status === 'synced'
-                ? 'cloud-done-outline'
-                : sync.status === 'syncing'
-                  ? 'sync-outline'
-                  : sync.status === 'offline'
-                    ? 'cloud-offline-outline'
-                    : 'warning-outline'
-            }
-            label="Cloud sync"
-            value={
-              sync.status === 'syncing'
-                ? 'Synchronizing'
-                : sync.status === 'synced'
-                  ? 'Up to date'
-                  : sync.status === 'offline'
-                    ? 'Waiting for connection'
-                    : 'Needs attention'
-            }
-          />
-          {sync.pending > 0 ? (
-            <ListRow icon="time-outline" label="Saved on this device"
-              value={`${sync.pending} ${sync.pending === 1 ? 'change' : 'changes'} waiting to sync`} />
+          <Text style={styles.cardTitle}>Account</Text>
+          {sync.sessionExpired ? (
+            <Text style={styles.muted}>
+              Your changes are saved on this device. Sign out from Profile, then sign in again
+              to sync them.
+            </Text>
+          ) : sync.status === 'error' && sync.pending > 0 ? (
+            <Text style={styles.muted}>
+              Your changes are saved on this device. InternTrack will try again automatically.
+            </Text>
           ) : null}
           {sync.conflicts > 0 ? (
             <>
               <Text style={styles.muted}>
-                {sync.conflicts} cloud conflict{sync.conflicts === 1 ? '' : 's'} preserved both
-                versions. No local record was overwritten.
+                Some changes have two versions. Choose which version to keep.
               </Text>
               <Link href="/sync-conflicts" asChild>
                 <Button
-                  label="Review conflicts"
+                  label="Review changes"
                   onPress={() => {}}
                   variant="secondary"
                   fullWidth
@@ -237,7 +174,6 @@ export default function SettingsScreen() {
               </Link>
             </>
           ) : null}
-          {sync.error ? <Text style={styles.muted}>{sync.error}</Text> : null}
           {/*
             Delete Account keeps `danger` and Sign Out — now on Profile — stays
             `secondary`. Painting both red would flatten the difference between
@@ -246,15 +182,13 @@ export default function SettingsScreen() {
           <Button label="Delete Account" onPress={confirmDelete} variant="danger" fullWidth />
         </View>
 
-        {/* 5 — About */}
         <View style={[styles.card, elevation.sm]}>
           <Text style={styles.cardTitle}>About</Text>
           <ListRow icon="information-circle-outline" label="App" value="InternTrack" />
           <ListRow icon="person-outline" label="Developer" value={DEVELOPER_NAME} />
           <ListRow icon="pricetag-outline" label="Version" value={APP_VERSION} />
           <Text style={styles.muted}>
-            An offline-first logbook for OJT hours with secure Supabase account access. InternTrack
-            does not include advertising or behavioral tracking.
+            Log your OJT hours and save school forms, even offline.
           </Text>
         </View>
       </ScrollView>

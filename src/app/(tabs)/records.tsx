@@ -1,6 +1,6 @@
-import { useCallback, useMemo, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
-import { Link, router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, RefreshControl, SectionList, StyleSheet, Text, View } from 'react-native';
+import { Link, router, useIsFocused } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '@/hooks/useApp';
 import { useTheme } from '@/hooks/useTheme';
@@ -11,7 +11,7 @@ import { HeaderAction, ScreenHeader } from '@/components/ScreenHeader';
 import { TimeRecordCard } from '@/components/TimeRecordCard';
 import * as timeRecordService from '@/services/timeRecordService';
 import type { TimeRecord } from '@/types';
-import { shiftIso, startOfMonthIso, startOfYearIso, todayIso } from '@/utils/dateFormatter';
+import { monthLabel, shiftIso, startOfMonthIso, startOfYearIso, todayIso } from '@/utils/dateFormatter';
 import {
   contentWidth,
   fontSize,
@@ -67,11 +67,13 @@ const boundsFor = (range: RangeKey): { from: string | null; to: string | null } 
 };
 
 export default function RecordsScreen() {
-  const { internship } = useApp();
+  const { internship, sync } = useApp();
+  const focused = useIsFocused();
   const { colors: c } = useTheme();
   const styles = useMemo(() => createStyles(c), [c]);
 
-  const [records, setRecords] = useState<TimeRecord[]>([]);
+  const [loaded, setLoaded] = useState<{ placementId: number; filter: RecordFilter; records: TimeRecord[] } | null>(null);
+  const loadRequest = useRef(0);
   const [refreshing, setRefreshing] = useState(false);
 
   /**
@@ -84,27 +86,39 @@ export default function RecordsScreen() {
   const [sheetOpen, setSheetOpen] = useState(false);
 
   const isFiltered = applied.range !== 'all' || applied.search.trim() !== '';
+  const { lastSyncedAt } = sync;
+  const records = loaded && loaded.placementId === internship?.id && loaded.filter === applied
+    ? loaded.records
+    : null;
+  const sections = useMemo(() => {
+    const groups = new Map<string, TimeRecord[]>();
+    for (const record of records ?? []) {
+      const monthIso = startOfMonthIso(record.date);
+      const group = groups.get(monthIso);
+      if (group) group.push(record);
+      else groups.set(monthIso, [record]);
+    }
+    return [...groups].map(([monthIso, data]) => ({ key: monthIso, monthIso, data }));
+  }, [records]);
 
+  const placementId = internship?.id;
   const load = useCallback(async () => {
-    if (!internship) return;
+    if (placementId === undefined) return;
+    const request = ++loadRequest.current;
     const { from, to } = boundsFor(applied.range);
+    const rows = await timeRecordService.listFiltered(placementId, {
+      from,
+      to,
+      search: applied.search.trim() || null,
+    });
+    if (request === loadRequest.current) setLoaded({ placementId, filter: applied, records: rows });
+  }, [placementId, applied]);
 
-    setRecords(
-      await timeRecordService.listFiltered(internship.id, {
-        from,
-        to,
-        // An all-whitespace search is the same as no search, and would otherwise
-        // match every row that has a note.
-        search: applied.search.trim() || null,
-      }),
-    );
-  }, [internship, applied]);
-
-  useFocusEffect(
-    useCallback(() => {
-      void load();
-    }, [load]),
-  );
+  useEffect(() => {
+    if (!focused) return;
+    void load();
+    return () => { loadRequest.current += 1; };
+  }, [focused, load, lastSyncedAt]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -141,8 +155,6 @@ export default function RecordsScreen() {
     return (
       <View style={styles.flex}>
         <ScreenHeader title="OJT Records" />
-        {/* Not a `FlatList` with empty data: there is no list to virtualise yet,
-            and a `renderItem` that can never run is worse than a `View`. */}
         <View style={styles.list}>
           <EmptyState
             title="No OJT set up"
@@ -153,6 +165,9 @@ export default function RecordsScreen() {
               </Link>
             }
           />
+          <Link href="/print-records" asChild>
+            <Button label="Print / Save OJT" onPress={() => {}} variant="ghost" fullWidth />
+          </Link>
         </View>
       </View>
     );
@@ -173,24 +188,44 @@ export default function RecordsScreen() {
         }
       />
 
-      <FlatList
-        data={records}
+      <SectionList
+        sections={sections}
+        stickySectionHeadersEnabled={false}
         keyExtractor={(item) => String(item.id)}
         contentContainerStyle={styles.list}
-        ItemSeparatorComponent={() => <View style={styles.separator} />}
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.primary} />
         }
         renderItem={({ item }) => (
-          <TimeRecordCard record={item} onPress={onEdit} placement={internship} />
+          <View style={styles.record}>
+            <TimeRecordCard record={item} onPress={onEdit} placement={internship} />
+          </View>
+        )}
+        renderSectionHeader={({ section: { monthIso } }) => (
+          <View style={styles.monthHeader}>
+            <Text style={styles.monthTitle} accessibilityRole="header">{monthLabel(monthIso)}</Text>
+            <Link
+              href={{ pathname: '/print-records', params: { placementId: String(internship.id), month: monthIso } }}
+              asChild
+            >
+              <Button
+                label="Print / Save OJT"
+                onPress={() => {}}
+                variant="ghost"
+                accessibilityHint={`Includes all records for ${monthLabel(monthIso)}`}
+              />
+            </Link>
+          </View>
         )}
         ListHeaderComponent={
           <View style={styles.listHeader}>
-            <Text style={styles.count}>
-              {isFiltered
-                ? `${records.length} matching ${records.length === 1 ? 'day' : 'days'}`
-                : `${records.length} ${records.length === 1 ? 'day' : 'days'} logged`}
-            </Text>
+            {records ? (
+              <Text style={styles.count}>
+                {isFiltered
+                  ? `${records.length} matching ${records.length === 1 ? 'day' : 'days'}`
+                  : `${records.length} ${records.length === 1 ? 'day' : 'days'} logged`}
+              </Text>
+            ) : null}
             <Link href="/add-record" asChild>
               <Button
                 label="Log a Day"
@@ -204,7 +239,7 @@ export default function RecordsScreen() {
             </Link>
           </View>
         }
-        ListEmptyComponent={
+        ListEmptyComponent={!records ? undefined : (
           isFiltered ? (
             <View style={styles.filteredEmpty}>
               <Text style={styles.filteredEmptyTitle}>Nothing matches this filter</Text>
@@ -217,14 +252,9 @@ export default function RecordsScreen() {
             <EmptyState
               title="No records yet"
               message="Log your first day to start tracking your OJT hours."
-              action={
-                <Link href="/add-record" asChild>
-                  <Button label="Log a Day" onPress={() => {}} />
-                </Link>
-              }
             />
           )
-        }
+        )}
       />
 
       <BottomSheet visible={sheetOpen} onClose={closeSheet} title="Filter records">
@@ -303,7 +333,15 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       fontWeight: fontWeight.semibold,
       color: c.textMuted,
     },
-    separator: { height: spacing.md },
+    record: { marginBottom: spacing.md },
+    monthHeader: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      columnGap: spacing.sm,
+    },
+    monthTitle: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: c.text },
 
     filteredEmpty: { gap: spacing.md, alignItems: 'flex-start', paddingVertical: spacing.lg },
     filteredEmptyTitle: {

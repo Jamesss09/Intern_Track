@@ -56,9 +56,9 @@ export const TimeRecordCard = ({ record, onPress, placement }: TimeRecordCardPro
   const status = outsidePlacement ? 'outside your placement dates' : 'within your placement';
   const syncLabel = {
     local: 'Saved on this device',
-    pending: 'Saved on this device · Waiting to sync',
-    error: 'Saved on this device · Sync needs attention',
-    conflict: 'Saved on this device · Review sync conflict',
+    pending: 'Saved on this device',
+    error: 'Saved on this device',
+    conflict: 'Review changes in Settings',
     synced: '',
   }[record.sync_status];
   const accessibilityLabel = [dateLabel, `${hours} hours`, status, syncLabel].filter(Boolean).join(', ');

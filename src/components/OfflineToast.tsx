@@ -33,15 +33,15 @@ export const OfflineToast = ({ visible, onDismiss, durationMs = 4000 }: OfflineT
     <View
       style={[styles.toast, { top: insets.top + spacing.md }]}
       accessibilityLiveRegion="polite"
-      accessibilityLabel="Working offline. Your data is saved locally."
+      accessibilityLabel="Offline. You can still log hours."
     >
       <View style={styles.badge}>
-        <Ionicons name="cloud-offline" size={16} color={c.onBrand} />
+        <Ionicons name="phone-portrait-outline" size={16} color={c.onBrand} />
       </View>
 
       <View style={styles.text}>
-        <Text style={styles.title}>Working Offline</Text>
-        <Text style={styles.message}>Your data is saved locally</Text>
+        <Text style={styles.title}>Offline</Text>
+        <Text style={styles.message}>You can still log hours</Text>
       </View>
     </View>
   );
