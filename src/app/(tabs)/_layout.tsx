@@ -1,21 +1,12 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Redirect, Tabs } from 'expo-router';
+import { useNetworkState } from 'expo-network';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '@/hooks/useApp';
 import { useTheme } from '@/hooks/useTheme';
 import { OfflineToast } from '@/components/OfflineToast';
 import { fontSize, fontWeight } from '@/constants/theme';
-
-/**
- * Module scope, not component state, so "once" means once per *cold start*.
- *
- * A `useState` flag would reset when the user signs out and back in, and the
- * toast would greet them again — which would be a statement about a condition
- * that never changed, since the app is permanently offline either way. This
- * survives remounts and dies with the JS runtime.
- */
-let offlineToastShown = false;
 
 /** Lets the Dashboard settle before the toast drops over it. */
 const TOAST_DELAY_MS = 700;
@@ -46,15 +37,15 @@ const TOAST_DELAY_MS = 700;
 export default function TabsLayout() {
   const { status } = useApp();
   const { colors: c, mode } = useTheme();
+  const network = useNetworkState();
+  const offline = network.isConnected === false || network.isInternetReachable === false;
   const [toastVisible, setToastVisible] = useState(false);
 
   useEffect(() => {
-    if (offlineToastShown) return;
-    offlineToastShown = true;
-
-    const timer = setTimeout(() => setToastVisible(true), TOAST_DELAY_MS);
+    const timer = setTimeout(() => setToastVisible(offline), offline ? TOAST_DELAY_MS : 0);
     return () => clearTimeout(timer);
-  }, []);
+  }, [offline]);
+  const dismissToast = useCallback(() => setToastVisible(false), []);
 
   const screenOptions = useMemo(() => {
     // In light mode the bar is the mockup's dark band; in dark mode it stays
@@ -198,7 +189,7 @@ export default function TabsLayout() {
 
       {/* A sibling of the navigator, not a child of a screen, so it survives
           tab switches and never re-mounts with the screen underneath it. */}
-      <OfflineToast visible={toastVisible} onDismiss={() => setToastVisible(false)} />
+      <OfflineToast visible={offline && toastVisible} onDismiss={dismissToast} />
     </View>
   );
 }

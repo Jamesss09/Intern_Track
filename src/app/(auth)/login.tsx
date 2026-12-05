@@ -163,8 +163,8 @@ export default function LoginScreen() {
           <View style={styles.noReset}>
             <Ionicons name="cloud-outline" size={14} color={c.textMuted} />
             <Text style={styles.noResetText}>
-              Sign-in is protected by Supabase. Your OJT records remain available locally after
-              your account is securely connected.
+              Signing in requires internet. Stay signed in on this device to log days and export
+              your records offline.
             </Text>
           </View>
         </View>

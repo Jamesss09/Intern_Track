@@ -1,6 +1,7 @@
 import { getDatabase, withDatabaseTransaction } from '@/database/database';
 import * as queries from '@/database/queries';
 import { createTestDatabase } from '@/test/sqliteTestDatabase';
+import { startOfMonthIso, todayIso } from '@/utils/dateFormatter';
 import * as internshipService from './internshipService';
 import * as timeRecordService from './timeRecordService';
 
@@ -35,6 +36,42 @@ beforeEach(async () => {
 afterEach(() => testDb.close());
 
 describe('offline mutation outbox', () => {
+  it('makes an unsynced attendance day available to both export formats after changing placements', async () => {
+    const placement = {
+      user_id: 1,
+      company_name: 'First placement',
+      position: 'Developer Intern',
+      required_hours: 400,
+      start_date: todayIso(),
+    };
+    const previousId = await internshipService.createInternship(placement);
+    const date = todayIso();
+    const dayId = await timeRecordService.createRecord({
+      internship_id: previousId,
+      date,
+      am_in: '08:00',
+      am_out: '12:00',
+      pm_in: null,
+      pm_out: null,
+      break_minutes: 0,
+    });
+    const currentId = await internshipService.createInternship({
+      ...placement,
+      company_name: 'Second placement',
+    });
+
+    const placements = await internshipService.listInternships(1);
+    expect(placements.map(({ id, is_active }) => ({ id, is_active }))).toEqual([
+      { id: currentId, is_active: 1 },
+      { id: previousId, is_active: 0 },
+    ]);
+    const expectedDay = expect.objectContaining({ id: dayId, date, sync_status: 'pending' });
+    await expect(timeRecordService.listByInternship(previousId)).resolves.toEqual([expectedDay]);
+    await expect(timeRecordService.getMonthAttendance(previousId, startOfMonthIso(date)))
+      .resolves.toMatchObject({ records: [expectedDay], day_count: 1, total_minutes: 240 });
+    await expect(timeRecordService.listByInternship(currentId)).resolves.toEqual([]);
+  });
+
   it('atomically queues placement and record writes, then keeps a record tombstone', async () => {
     const internshipId = await internshipService.createInternship({
       user_id: 1,

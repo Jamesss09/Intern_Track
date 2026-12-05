@@ -300,7 +300,9 @@ export default function AddRecordScreen() {
         });
       }
 
-      await refreshSummary();
+      // The day is already committed. A failed dashboard refresh should not
+      // tell the student to retry the write and create a duplicate.
+      await refreshSummary().catch(() => undefined);
       router.back();
     } catch (error) {
       /**

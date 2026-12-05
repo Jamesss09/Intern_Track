@@ -199,6 +199,9 @@ export default function RecordsScreen() {
                 accessibilityHint="Opens a form to record a day's hours"
               />
             </Link>
+            <Link href="/print-records" asChild>
+              <Button label="Print / Save OJT" onPress={() => {}} variant="ghost" fullWidth />
+            </Link>
           </View>
         }
         ListEmptyComponent={

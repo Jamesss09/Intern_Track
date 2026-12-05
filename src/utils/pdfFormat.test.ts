@@ -1,5 +1,6 @@
 import {
   RECORD_PDF_FORMAT_COPY,
+  resolveRecordPdfMonth,
   resolveRecordPdfSelection,
   type RecordPdfFormat,
 } from './pdfFormat';
@@ -40,5 +41,19 @@ describe('resolveRecordPdfSelection', () => {
 
   it('does not route an official form before a month is available', () => {
     expect(resolveRecordPdfSelection('tmc', null)).toBeNull();
+  });
+});
+
+describe('resolveRecordPdfMonth', () => {
+  it('opens the latest logged month when the current month has no records', () => {
+    expect(resolveRecordPdfMonth('2026-10-01', '2026-12-05', ['2026-11-01', '2026-09-01'], null))
+      .toEqual({ month: '2026-11-01', firstMonth: '2026-09-01', lastMonth: '2026-12-01' });
+  });
+
+  it('honors a chosen month and offers a sensible blank month for an empty placement', () => {
+    expect(resolveRecordPdfMonth('2026-10-01', '2026-12-05', ['2026-11-01'], '2026-10-01').month)
+      .toBe('2026-10-01');
+    expect(resolveRecordPdfMonth('2027-01-24', '2026-12-05', [], null))
+      .toEqual({ month: '2027-01-01', firstMonth: '2027-01-01', lastMonth: '2027-01-01' });
   });
 });

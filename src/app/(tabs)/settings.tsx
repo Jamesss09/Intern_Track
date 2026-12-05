@@ -194,8 +194,8 @@ export default function SettingsScreen() {
         <View style={[styles.card, elevation.sm]}>
           <Text style={styles.cardTitle}>Data &amp; account</Text>
           <Text style={styles.muted}>
-            SQLite keeps the app usable offline. Supabase is the authoritative backup and
-            synchronizes changes when a connection is available.
+            Log days and export PDFs offline after signing in on this device. Sign-in and cloud
+            account changes need an internet connection.
           </Text>
           <ListRow
             icon={
@@ -219,7 +219,8 @@ export default function SettingsScreen() {
             }
           />
           {sync.pending > 0 ? (
-            <ListRow icon="time-outline" label="Pending changes" value={String(sync.pending)} />
+            <ListRow icon="time-outline" label="Saved on this device"
+              value={`${sync.pending} ${sync.pending === 1 ? 'change' : 'changes'} waiting to sync`} />
           ) : null}
           {sync.conflicts > 0 ? (
             <>

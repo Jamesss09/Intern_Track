@@ -218,17 +218,20 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
       });
       unsubscribe = () => data.subscription.unsubscribe();
 
+      const request = authRequest.current;
       try {
         const restored = await authService.restoreSession();
-        if (!active) return;
+        if (!active || request !== authRequest.current) return;
         if (!restored) {
           dispatch({ type: 'ready' });
           return;
         }
         const internship = await internshipService.getActiveInternship(restored.id);
-        if (active) dispatch({ type: 'signedIn', user: restored, internship });
+        if (active && request === authRequest.current) {
+          dispatch({ type: 'signedIn', user: restored, internship });
+        }
       } catch (error) {
-        if (!active) return;
+        if (!active || request !== authRequest.current) return;
         dispatch({ type: 'ready' });
         dispatch({ type: 'error', error: message(error) });
       }
@@ -334,6 +337,7 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
   }, []);
 
   const logout = useCallback(async () => {
+    authRequest.current += 1;
     dispatch({ type: 'busy', busy: true });
     try {
       await authService.logout();

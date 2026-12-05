@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -140,6 +140,21 @@ export default function ProfileScreen() {
     setEditing(false);
   };
 
+  const confirmSignOut = () => {
+    Alert.alert(
+      'Sign out?',
+      'Your records stay on this device. You’ll need an internet connection to sign in again.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Sign out', onPress: () => {
+          void logout().catch((error: unknown) => {
+            Alert.alert('Could not sign out', error instanceof Error ? error.message : 'Try again.');
+          });
+        } },
+      ],
+    );
+  };
+
   return (
     <View style={styles.flex}>
       <ScreenHeader title="Profile" />
@@ -276,7 +291,7 @@ export default function ProfileScreen() {
           session and erasing everything.
         */}
         <View style={styles.signOut}>
-          <Button label="Sign Out" onPress={logout} variant="secondary" fullWidth />
+          <Button label="Sign Out" onPress={confirmSignOut} variant="secondary" disabled={busy} fullWidth />
         </View>
       </ScrollView>
 

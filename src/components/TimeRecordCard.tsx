@@ -53,6 +53,14 @@ export const TimeRecordCard = ({ record, onPress, placement }: TimeRecordCardPro
       (!!placement.end_date && record.date > placement.end_date));
 
   const status = outsidePlacement ? 'outside your placement dates' : 'within your placement';
+  const syncLabel = {
+    local: 'Saved on this device',
+    pending: 'Saved on this device · Waiting to sync',
+    error: 'Saved on this device · Sync needs attention',
+    conflict: 'Saved on this device · Review sync conflict',
+    synced: '',
+  }[record.sync_status];
+  const accessibilityLabel = [dateLabel, `${hours} hours`, status, syncLabel].filter(Boolean).join(', ');
 
   const body = (
     <View style={styles.row}>
@@ -88,6 +96,7 @@ export const TimeRecordCard = ({ record, onPress, placement }: TimeRecordCardPro
             {record.notes}
           </Text>
         ) : null}
+        {syncLabel ? <Text style={styles.times}>{syncLabel}</Text> : null}
       </View>
     </View>
   );
@@ -96,7 +105,7 @@ export const TimeRecordCard = ({ record, onPress, placement }: TimeRecordCardPro
     return (
       <View
         style={[styles.card, elevation.sm]}
-        accessibilityLabel={`${dateLabel}, ${hours} hours, ${status}`}
+        accessibilityLabel={accessibilityLabel}
       >
         {body}
       </View>
@@ -108,7 +117,7 @@ export const TimeRecordCard = ({ record, onPress, placement }: TimeRecordCardPro
       style={({ pressed }) => [styles.card, elevation.sm, pressed && styles.pressed]}
       onPress={() => onPress(record)}
       accessibilityRole="button"
-      accessibilityLabel={`${dateLabel}, ${hours} hours, ${status}`}
+      accessibilityLabel={accessibilityLabel}
       accessibilityHint="Opens this day to edit or delete it"
     >
       {body}

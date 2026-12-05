@@ -12,10 +12,11 @@ import {
   isAuthRetryableFetchError,
   type User as AuthUser,
 } from '@supabase/supabase-js';
+import * as Network from 'expo-network';
 import type { User } from '@/types';
 import { getDatabase, withDatabaseTransaction } from '@/database/database';
 import * as queries from '@/database/queries';
-import { supabase } from '@/lib/supabase';
+import { readStoredAuthUserId, supabase } from '@/lib/supabase';
 import { verifyPassword } from '@/utils/passwordHasher';
 import { computeLockout, secondsUntil } from '@/utils/rateLimiter';
 import { requestSync } from '@/services/syncScheduler';
@@ -349,8 +350,25 @@ export const login = async (emailInput: string, password: string): Promise<AuthA
   throw authError(error, AUTH_ERRORS.invalidCredentials);
 };
 
+const restoreCachedProfile = async (): Promise<User | null> => {
+  const authUserId = readStoredAuthUserId();
+  if (!authUserId) return null;
+  const user = await queries.getUserByAuthUserId(await getDatabase(), authUserId);
+  // A sign-out or account switch may have happened while SQLite was reading.
+  return readStoredAuthUserId() === authUserId ? user : null;
+};
+
 export const restoreSession = async (): Promise<User | null> => {
+  const network = await Network.getNetworkStateAsync().catch(() => null);
+  if (network?.isConnected === false || network?.isInternetReachable === false) {
+    return restoreCachedProfile();
+  }
+
   const { data, error } = await supabase.auth.getSession();
+  if (isAuthRetryableFetchError(error)) {
+    const cached = await restoreCachedProfile();
+    if (cached) return cached;
+  }
   if (error) throw authError(error, 'Your saved session could not be restored.');
   if (!data.session?.user) return null;
   return hydrateAuthenticatedUser(data.session.user);
@@ -361,6 +379,8 @@ export const getUserById = async (id: number): Promise<User | null> =>
 
 export const logout = async (): Promise<void> => {
   const { error } = await supabase.auth.signOut({ scope: 'local' });
+  // This SDK clears the local session even if server-side revocation fails.
+  if (isAuthRetryableFetchError(error) && !readStoredAuthUserId()) return;
   if (error) throw authError(error, 'Could not sign out. Please try again.');
 };
 

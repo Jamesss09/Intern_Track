@@ -1,3 +1,5 @@
+import { startOfMonthIso } from './dateFormatter';
+
 /**
  * User-facing names for the two PDF documents.
  *
@@ -31,6 +33,25 @@ export const resolveRecordPdfSelection = (
 ): RecordPdfSelection | null => {
   if (format === 'detail') return { format: 'detail' };
   return monthIso ? { format: 'tmc', monthIso } : null;
+};
+
+/** Open the most recent month with attendance unless a month was chosen explicitly. */
+export const resolveRecordPdfMonth = (
+  placementStart: string,
+  today: string,
+  loggedMonthsNewestFirst: readonly string[],
+  chosenMonth: string | null,
+): { month: string; firstMonth: string; lastMonth: string } => {
+  const startMonth = startOfMonthIso(placementStart);
+  const currentMonth = startOfMonthIso(today);
+  const latestLogged = loggedMonthsNewestFirst[0];
+  const earliestLogged = loggedMonthsNewestFirst.at(-1) ?? startMonth;
+  const firstMonth = earliestLogged < startMonth ? earliestLogged : startMonth;
+  const lastMonth = [startMonth, currentMonth, latestLogged ?? currentMonth].sort()[2];
+  const month = chosenMonth && chosenMonth >= firstMonth && chosenMonth <= lastMonth
+    ? chosenMonth
+    : latestLogged ?? lastMonth;
+  return { month, firstMonth, lastMonth };
 };
 
 export const RECORD_PDF_FORMAT_COPY: Record<RecordPdfFormat, RecordPdfFormatCopy> = {

@@ -12,16 +12,7 @@ interface OfflineToastProps {
   durationMs?: number;
 }
 
-/**
- * "Working Offline — your data is saved locally."
- *
- * Honest about something the app already is: there is no network layer at all,
- * so this is a reassurance, not a status report. → [[Architecture#Decision 1: Offline-first, no backend]]
- *
- * The timer resets whenever `visible` goes true, so a re-shown toast gets a
- * full duration rather than inheriting a nearly-expired one. It is not shown on
- * a connectivity change, because there is nothing listening for one.
- */
+/** Reassures students when the app detects that they have gone offline. */
 export const OfflineToast = ({ visible, onDismiss, durationMs = 4000 }: OfflineToastProps) => {
   const { colors: c } = useTheme();
   const insets = useSafeAreaInsets();

@@ -164,7 +164,10 @@ const loadOfficialTemplate = (): Promise<Uint8Array> => {
     }
 
     return new Uint8Array(await new File(asset.localUri).arrayBuffer());
-  })();
+  })().catch((error: unknown) => {
+    officialTemplatePromise = null;
+    throw error;
+  });
 
   return officialTemplatePromise;
 };

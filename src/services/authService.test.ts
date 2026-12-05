@@ -1,8 +1,9 @@
-import type { User as AuthUser } from '@supabase/supabase-js';
+import { AuthApiError, AuthRetryableFetchError, type User as AuthUser } from '@supabase/supabase-js';
+import * as Network from 'expo-network';
 import type { User } from '@/types';
 import { getDatabase, withDatabaseTransaction } from '@/database/database';
 import * as queries from '@/database/queries';
-import { supabase } from '@/lib/supabase';
+import { readStoredAuthUserId, supabase } from '@/lib/supabase';
 import { verifyPassword } from '@/utils/passwordHasher';
 import {
   AUTH_ERRORS,
@@ -10,6 +11,7 @@ import {
   deleteAccount,
   hydrateAuthenticatedUser,
   login,
+  logout,
   register,
   restoreSession,
 } from './authService';
@@ -34,6 +36,7 @@ jest.mock('@/database/queries', () => ({
   savePendingAuthClaim: jest.fn(),
 }));
 jest.mock('@/lib/supabase', () => ({
+  readStoredAuthUserId: jest.fn(),
   supabase: {
     auth: {
       exchangeCodeForSession: jest.fn(),
@@ -50,6 +53,7 @@ jest.mock('@/lib/supabase', () => ({
     },
   },
 }));
+jest.mock('expo-network', () => ({ getNetworkStateAsync: jest.fn() }));
 jest.mock('@/utils/passwordHasher', () => ({
   verifyPassword: jest.fn(),
 }));
@@ -91,6 +95,8 @@ const authUser = (overrides: Partial<AuthUser> = {}): AuthUser =>
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(Network.getNetworkStateAsync).mockResolvedValue({ isConnected: true });
+  jest.mocked(readStoredAuthUserId).mockReset().mockReturnValue(null);
   jest.mocked(getDatabase).mockResolvedValue(db as never);
   jest.mocked(withDatabaseTransaction).mockImplementation(async (task) =>
     task(db as never));
@@ -231,6 +237,62 @@ describe('session and deep-link handling', () => {
 
     await expect(restoreSession()).resolves.toEqual(linked);
     expect(supabase.from).not.toHaveBeenCalled();
+  });
+
+  it('reopens only the profile linked to the saved session while offline', async () => {
+    const linked = user({ auth_user_id: authUser().id, password_hash: '' });
+    jest.mocked(Network.getNetworkStateAsync).mockResolvedValue({ isInternetReachable: false });
+    jest.mocked(readStoredAuthUserId).mockReturnValue(authUser().id);
+    jest.mocked(queries.getUserByAuthUserId).mockResolvedValue(linked);
+
+    await expect(restoreSession()).resolves.toEqual(linked);
+    expect(queries.getUserByAuthUserId).toHaveBeenCalledWith(db, authUser().id);
+    expect(supabase.auth.getSession).not.toHaveBeenCalled();
+    expect(supabase.from).not.toHaveBeenCalled();
+  });
+
+  it('does not reopen local records after sign-out or while removing a session', async () => {
+    jest.mocked(Network.getNetworkStateAsync).mockResolvedValue({ isConnected: false });
+
+    await expect(restoreSession()).resolves.toBeNull();
+    expect(queries.getUserByAuthUserId).not.toHaveBeenCalled();
+
+    jest.mocked(readStoredAuthUserId).mockReturnValueOnce(authUser().id);
+    jest.mocked(queries.getUserByAuthUserId).mockResolvedValue(user({ auth_user_id: authUser().id }));
+    await expect(restoreSession()).resolves.toBeNull();
+  });
+
+  it('keeps local access when refresh fails on an unreachable connection', async () => {
+    const linked = user({ auth_user_id: authUser().id, password_hash: '' });
+    jest.mocked(readStoredAuthUserId).mockReturnValue(authUser().id);
+    jest.mocked(queries.getUserByAuthUserId).mockResolvedValue(linked);
+    jest.mocked(supabase.auth.getSession).mockResolvedValue({
+      data: { session: null },
+      error: new AuthRetryableFetchError('Network request failed', 0),
+    });
+
+    await expect(restoreSession()).resolves.toEqual(linked);
+    expect(supabase.from).not.toHaveBeenCalled();
+  });
+
+  it('requires sign-in again if the server rejects the saved session', async () => {
+    jest.mocked(readStoredAuthUserId).mockReturnValue(authUser().id);
+    jest.mocked(supabase.auth.getSession).mockResolvedValue({
+      data: { session: null },
+      error: new AuthApiError('Session not found', 403, 'session_not_found'),
+    });
+
+    await expect(restoreSession()).rejects.toThrow('Sign in again');
+    expect(queries.getUserByAuthUserId).not.toHaveBeenCalled();
+  });
+
+  it('treats offline sign-out as complete only if the local session was cleared', async () => {
+    const error = new AuthRetryableFetchError('Network request failed', 0);
+    jest.mocked(supabase.auth.signOut).mockResolvedValue({ error });
+
+    await expect(logout()).resolves.toBeUndefined();
+    jest.mocked(readStoredAuthUserId).mockReturnValue(authUser().id);
+    await expect(logout()).rejects.toThrow(AUTH_ERRORS.offlineAuth);
   });
 
   it('deletes only through the argument-free owner RPC before clearing SQLite', async () => {
