@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import {
   Alert,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -16,6 +17,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { Button } from '@/components/FormField';
 import { ListRow } from '@/components/ListRow';
 import { ScreenHeader } from '@/components/ScreenHeader';
+import { ReminderSettings } from '@/components/ReminderSettings';
 import { formatShortDate } from '@/utils/dateFormatter';
 import { formatHours } from '@/utils/progressCalculator';
 import { contentWidth, fontSize, fontWeight, radius, scaledLine, spacing } from '@/constants/theme';
@@ -96,6 +98,13 @@ export default function SettingsScreen() {
             </Pressable>
           ) : null}
         </View>
+
+        {Platform.OS === 'android' || Platform.OS === 'ios' ? (
+          <View style={[styles.card, elevation.sm]}>
+            <Text style={styles.cardTitle}>Reminders</Text>
+            <ReminderSettings />
+          </View>
+        ) : null}
 
         <View style={[styles.card, elevation.sm]}>
           <Text style={styles.cardTitle}>OJT details</Text>

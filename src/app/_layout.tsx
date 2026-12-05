@@ -6,13 +6,14 @@ import '@/dev/ignoreUpstreamWarnings';
 import '@/lib/supabase';
 
 import { useMemo } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppProvider } from '@/context/AppContext';
 import { ThemeProvider } from '@/context/ThemeContext';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
+import { ReminderNavigation } from '@/components/ReminderNavigation';
 import { useTheme } from '@/hooks/useTheme';
 import { fontSize, fontWeight } from '@/constants/theme';
 
@@ -107,6 +108,7 @@ function ThemedStack() {
         />
         <Stack.Screen name="print-records" options={{ headerShown: false }} />
       </Stack>
+      {Platform.OS === 'android' || Platform.OS === 'ios' ? <ReminderNavigation /> : null}
     </>
   );
 }

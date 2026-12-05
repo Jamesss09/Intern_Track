@@ -38,6 +38,7 @@
       "expo-sqlite",
       "expo-font",
       "expo-asset",
+      "expo-notifications",
       [
         "expo-file-system",
         {

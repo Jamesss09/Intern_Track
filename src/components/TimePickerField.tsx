@@ -27,11 +27,12 @@ interface TimePickerFieldProps {
    * cannot see is a field they will not look for.
    */
   optional?: boolean;
+  disabled?: boolean;
   error?: string;
   hint?: string;
   onChange: (value: string | null) => void;
-  /** 'AM' or 'PM'. Prefixes the sheet title and seeds the meridiem. */
-  session: 'AM' | 'PM';
+  /** Default session for empty attendance fields. */
+  session?: 'AM' | 'PM';
 }
 
 /**
@@ -61,6 +62,7 @@ export const TimePickerField = ({
   label,
   value,
   optional = false,
+  disabled = false,
   error,
   hint,
   onChange,
@@ -105,8 +107,10 @@ export const TimePickerField = ({
 
       <Pressable
         onPress={openSheet}
+        disabled={disabled}
         style={({ pressed }) => [styles.row, !!error && styles.rowError, pressed && styles.rowPressed]}
         accessibilityRole="button"
+        accessibilityState={{ disabled }}
         accessibilityLabel={`${label}, ${value ? formatTime12h(value) : 'not set'}`}
         accessibilityHint="Opens a clock to choose a time"
       >
@@ -191,7 +195,7 @@ export const TimePickerField = ({
 
         <View style={styles.actions}>
           <Button label="Cancel" onPress={() => setOpen(false)} variant="secondary" fullWidth />
-          <Button label={`Set ${session}`} onPress={confirm} fullWidth />
+          <Button label={session ? `Set ${session}` : 'Set time'} onPress={confirm} disabled={disabled} fullWidth />
         </View>
 
         {optional && value ? (
