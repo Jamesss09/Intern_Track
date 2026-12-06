@@ -136,7 +136,30 @@ device. Include a low-memory Android device if possible.
   with a release build. Do not enable session replay until its privacy impact is
   reviewed.
 
-## 5. Pilot exit criteria
+## 5. Pilot release notes
+
+### Preview build 7 — 6 December 2026
+
+- App version `2.0.0`, native `versionCode 7`, package `com.interntrack.app`.
+- Commit `b2d6f0f`, profile `preview`, distribution `internal`.
+- Build page:
+  https://expo.dev/accounts/jeymzzz/projects/interntrack/builds/6adf3363-86a3-463b-ad6b-ea0cebbdb354
+- APK:
+  https://expo.dev/artifacts/eas/luXFYJQstIkxg94KygHR2_kDv7DX8sDaxkSuYFRYZyU.apk
+- Artifact size `106,799,817` bytes. EAS does not publish a SHA-256; the
+  artifact server's ETag is `32bb36d694691040d9d2a4eff23229f5`.
+- Included fixes: complete six-week activity calendar and day-detail sheet,
+  truthful server-error vs. offline auth messages, designed success
+  confirmations, and a minimum three-second cold-launch splash.
+- Checks at build time: TypeScript, Expo lint, and all 367 Jest tests passed.
+- Supabase SMTP credentials were corrected after the Gmail `535` rejection.
+  Confirmation delivery to Gmail, Outlook, and a school-managed address, plus
+  the real-device acceptance matrix below, still need to be recorded.
+- The pilot uses a dedicated Gmail account with an app password for now. Move to
+  a transactional provider and authenticate the sender domain before expanding
+  beyond the supervised pilot.
+
+## 6. Pilot exit criteria
 
 - [ ] Custom SMTP and sender-domain authentication pass.
 - [ ] EAS preview variables exist and contain only public client configuration.
