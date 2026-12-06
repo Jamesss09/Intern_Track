@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useForm } from 'react-hook-form';
@@ -51,6 +52,7 @@ export default function InternshipSetupScreen() {
   const { user, internship, saveInternship, updateInternship, busy, error, clearError } = useApp();
   const { confirmation, confirmSuccess, dismissConfirmation } = useSuccessConfirmation();
   const { colors: c, elevation } = useTheme();
+  const { bottom } = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(c), [c]);
 
   /**
@@ -145,7 +147,7 @@ export default function InternshipSetupScreen() {
       <SuccessConfirmation confirmation={confirmation} onDone={dismissConfirmation} />
 
       <ScrollView
-        contentContainerStyle={styles.container}
+        contentContainerStyle={[styles.container, { paddingBottom: bottom + spacing.xxxl }]}
         keyboardShouldPersistTaps="handled"
       >
         {error ? (

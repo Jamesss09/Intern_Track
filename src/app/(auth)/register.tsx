@@ -14,6 +14,7 @@ import { ScreenHeader } from '@/components/ScreenHeader';
 import { Button, ControlledField } from '@/components/FormField';
 import { SuccessConfirmation } from '@/components/SuccessConfirmation';
 import { contentWidth, fontSize, fontWeight, radius, scaledLine, spacing } from '@/constants/theme';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const schema = z.object({
   username: z.string().trim().min(2, 'Enter a username').max(40, 'Use 40 characters or fewer'),
@@ -26,6 +27,7 @@ type RegisterValues = z.infer<typeof schema>;
 export default function RegisterScreen() {
   const { register: createAccount, busy, error, clearError } = useApp();
   const { colors: c } = useTheme();
+  const { bottom } = useSafeAreaInsets();
   const { confirmation, confirmSuccess, dismissConfirmation } = useSuccessConfirmation();
   const styles = useMemo(() => createStyles(c), [c]);
   const [submitted, setSubmitted] = useState(false);
@@ -61,7 +63,10 @@ export default function RegisterScreen() {
       <ScreenHeader title="Create Account" onBack={() => router.back()} />
       <SuccessConfirmation confirmation={confirmation} onDone={dismissConfirmation} />
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          contentContainerStyle={[styles.container, { paddingBottom: bottom + spacing.xxxl }]}
+          keyboardShouldPersistTaps="handled"
+        >
           <View style={styles.lead}>
             <Avatar name={name ?? ''} size={72} />
             <Text style={styles.leadText}>Add your school details in Profile after you sign up.</Text>

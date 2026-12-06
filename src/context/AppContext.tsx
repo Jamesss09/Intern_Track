@@ -92,6 +92,10 @@ export const appReducer = (state: AppState, action: Action): AppState => {
         internship: action.internship,
         summary: state.internship?.id === action.internship?.id &&
           state.internship?.required_hours === action.internship?.required_hours ? state.summary : null,
+        // Saving or editing a placement ends here, so this is also the only
+        // success action those operations dispatch. Without clearing it the
+        // flag stays on and every other button (Sign Out included) is disabled.
+        busy: false,
       };
 
     case 'summary':

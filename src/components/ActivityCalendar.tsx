@@ -53,7 +53,7 @@ export function ActivityCalendar({ days, placementStart }: { days: DailyTotal[];
       {Array.from({ length: cells.length / 7 }, (_, row) => (
         <View style={styles.row} key={row}>
           {cells.slice(row * 7, row * 7 + 7).map((date, column) => {
-            if (!date) return <View key={`blank-${column}`} style={styles.cell} />;
+            if (!date) return <View key={`blank-${column}`} style={[styles.cell, styles.blank]} />;
             const minutes = minutesByDay.get(date) ?? 0;
             const level = minutes === 0 ? 0 : minutes < 120 ? 1 : minutes < 360 ? 2 : 3;
             const label = minutes ? `${formatDuration(minutes)} hours logged` : 'No hours logged';
@@ -91,6 +91,7 @@ const styles = StyleSheet.create({
   cell: {
     flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm, borderWidth: 1,
   },
+  blank: { borderColor: 'transparent' },
   day: { fontSize: fontSize.sm, fontWeight: fontWeight.medium },
   detail: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, marginTop: spacing.xs },
   legend: { fontSize: fontSize.xs },

@@ -19,6 +19,7 @@ import { ScreenHeader } from '@/components/ScreenHeader';
 import { useTheme } from '@/hooks/useTheme';
 import * as authService from '@/services/authService';
 import { contentWidth, fontSize, spacing } from '@/constants/theme';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const schema = z
   .object({
@@ -32,6 +33,7 @@ const schema = z
 
 export default function ResetPasswordScreen() {
   const { colors: c } = useTheme();
+  const { bottom } = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(c), [c]);
   const url = Linking.useLinkingURL();
   const started = useRef(false);
@@ -80,7 +82,10 @@ export default function ResetPasswordScreen() {
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          contentContainerStyle={[styles.body, { paddingBottom: bottom + spacing.xl }]}
+          keyboardShouldPersistTaps="handled"
+        >
           {!ready && !error ? <Text style={styles.caption}>Verifying your reset link…</Text> : null}
           <ControlledField
             control={control}

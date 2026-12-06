@@ -40,6 +40,19 @@
       "expo-asset",
       "expo-notifications",
       [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 160,
+          "resizeMode": "contain",
+          "backgroundColor": "#F7F7F8",
+          "dark": {
+            "image": "./assets/splash-icon.png",
+            "backgroundColor": "#141517"
+          }
+        }
+      ],
+      [
         "expo-file-system",
         {
           "enableFileSharing": true,

@@ -50,6 +50,7 @@ import {
   spacing,
   NUMERIC,
 } from '@/constants/theme';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -122,6 +123,7 @@ export default function AddRecordScreen() {
   const { confirmation, confirmSuccess, dismissConfirmation } = useSuccessConfirmation();
   const { internship, refreshSummary, clearError } = useApp();
   const { colors: c, elevation } = useTheme();
+  const { bottom } = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(c), [c]);
 
   const params = useLocalSearchParams<{ id?: string }>();
@@ -367,7 +369,10 @@ export default function AddRecordScreen() {
       />
       <SuccessConfirmation confirmation={confirmation} onDone={dismissConfirmation} />
 
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={[styles.container, { paddingBottom: bottom + spacing.xxxl }]}
+        keyboardShouldPersistTaps="handled"
+      >
         <View style={[styles.preview, preview === null && styles.previewInvalidBox, elevation.sm]}>
           <View style={styles.previewHeader}>
             <Ionicons

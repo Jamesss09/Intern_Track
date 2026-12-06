@@ -8,6 +8,7 @@ import { useApp } from '@/hooks/useApp';
 import { useTheme } from '@/hooks/useTheme';
 import * as syncService from '@/services/syncService';
 import { contentWidth, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const labelFor = (entity: SyncConflict['entity_type']) => ({
   profile: 'Profile',
@@ -33,6 +34,7 @@ const detailFor = (conflict: SyncConflict) => {
 export default function SyncConflictsScreen() {
   const { user } = useApp();
   const { colors: c, elevation } = useTheme();
+  const { bottom } = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(c), [c]);
   const [conflicts, setConflicts] = useState<SyncConflict[]>([]);
   const [resolving, setResolving] = useState<number | null>(null);
@@ -87,7 +89,7 @@ export default function SyncConflictsScreen() {
   return (
     <View style={styles.flex}>
       <ScreenHeader title="Review changes" onBack={() => router.back()} />
-      <ScrollView contentContainerStyle={styles.container}>
+      <ScrollView contentContainerStyle={[styles.container, { paddingBottom: bottom + spacing.xxxl }]}>
         <Text style={styles.intro}>
           Both versions are kept until you choose which one to use.
         </Text>

@@ -19,6 +19,7 @@ import { ScreenHeader } from '@/components/ScreenHeader';
 import * as authService from '@/services/authService';
 import { passwordSchema } from '@/utils/passwordSchema';
 import { contentWidth, fontSize, fontWeight, radius, scaledLine, spacing } from '@/constants/theme';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const schema = z
   .object({
@@ -37,6 +38,7 @@ type ChangeValues = z.infer<typeof schema>;
 export default function ChangePasswordScreen() {
   const { user, clearError, error: contextError } = useApp();
   const { colors: c, elevation } = useTheme();
+  const { bottom } = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(c), [c]);
 
   const [busy, setBusy] = useState(false);
@@ -84,7 +86,10 @@ export default function ChangePasswordScreen() {
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          contentContainerStyle={[styles.container, { paddingBottom: bottom + spacing.xxxl }]}
+          keyboardShouldPersistTaps="handled"
+        >
           <View style={[styles.card, elevation.sm]}>
             <Text style={styles.cardTitle}>Set a new password</Text>
 

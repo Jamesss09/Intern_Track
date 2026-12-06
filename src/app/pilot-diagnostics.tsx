@@ -11,10 +11,12 @@ import {
   type PilotDiagnostics,
 } from '@/services/diagnosticsService';
 import { contentWidth, fontSize, radius, spacing } from '@/constants/theme';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export default function PilotDiagnosticsScreen() {
   const { user, sync, syncNow } = useApp();
   const { colors: c, elevation } = useTheme();
+  const { bottom } = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(c), [c]);
   const [diagnostics, setDiagnostics] = useState<PilotDiagnostics | null>(null);
 
@@ -44,7 +46,7 @@ export default function PilotDiagnosticsScreen() {
   return (
     <View style={styles.flex}>
       <ScreenHeader title="Pilot diagnostics" onBack={() => router.back()} />
-      <ScrollView contentContainerStyle={styles.container}>
+      <ScrollView contentContainerStyle={[styles.container, { paddingBottom: bottom + spacing.xxxl }]}>
         <Text style={styles.intro}>
           This report contains app and synchronization health only. It excludes your name, email,
           account ID, profile photo, companies, notes, and attendance records.
