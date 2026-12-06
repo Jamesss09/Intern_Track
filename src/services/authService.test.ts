@@ -156,6 +156,24 @@ describe('Supabase registration', () => {
     ).rejects.toThrow(AUTH_ERRORS.legacyRegistration);
     expect(supabase.auth.signUp).not.toHaveBeenCalled();
   });
+
+  it('registers with a username and leaves the official name and school details unset', async () => {
+    jest.mocked(queries.getUserByEmail).mockResolvedValue(null);
+    jest.mocked(supabase.auth.signUp).mockResolvedValue({
+      data: { user: authUser(), session: null },
+      error: null,
+    } as never);
+
+    await expect(register({
+      username: '  TestHandle  ', email: 'student@example.com', password: 'Password1',
+    })).resolves.toEqual({ status: 'confirmation-required' });
+    expect(supabase.auth.signUp).toHaveBeenCalledWith(expect.objectContaining({
+      options: {
+        emailRedirectTo: 'interntrack://auth/callback',
+        data: { username: 'TestHandle', full_name: null, student_id: null, course: null, year_level: null, block: null },
+      },
+    }));
+  });
 });
 
 describe('legacy account linking', () => {

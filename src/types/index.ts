@@ -25,6 +25,7 @@ interface LocalSyncMetadata {
 export interface User extends LocalSyncMetadata {
   id: number;
   full_name: string;
+  username?: string | null;
   /** Unique and case-insensitive (`COLLATE NOCASE` on the column). */
   email: string;
   /** Hashed. Plaintext passwords are never stored. */

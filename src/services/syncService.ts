@@ -113,6 +113,7 @@ const readLocalEntity = async (
 
 const profilePayload = (user: User) => ({
   full_name: user.full_name,
+  ...(user.username === undefined ? {} : { username: user.username }),
   student_id: user.student_id,
   course: user.course,
   year_level: user.year_level,

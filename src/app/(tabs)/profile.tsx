@@ -5,7 +5,8 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useApp } from '@/hooks/useApp';
 import { useTheme } from '@/hooks/useTheme';
-import { useToast } from '@/components/ToastProvider';
+import { SuccessConfirmation } from '@/components/SuccessConfirmation';
+import { useSuccessConfirmation } from '@/hooks/useSuccessConfirmation';
 import { Avatar } from '@/components/Avatar';
 import { BottomSheet } from '@/components/BottomSheet';
 import { Button, ControlledField } from '@/components/FormField';
@@ -15,17 +16,21 @@ import { contentWidth, fontSize, fontWeight, radius, spacing } from '@/constants
 import { resolveAvatarUri, recoverInterruptedPick } from '@/services/avatarService';
 
 const schema = z.object({
-  full_name: z.string().min(2, 'Enter your full name'),
-  student_id: z.string().optional(),
-  course: z.string().optional(),
-  year_level: z.string().optional(),
+  username: z.string().trim().max(40, 'Use 40 characters or fewer'),
+  full_name: z.string().trim().max(120, 'Use 120 characters or fewer'),
+  student_id: z.string().trim().max(50).optional(),
+  course: z.string().trim().max(120).optional(),
+  year_level: z.string().trim().max(50).optional(),
   /**
    * Left as typed here and uppercased in `authService`, alongside the other
    * profile normalisation. `autoCapitalize` is a keyboard hint, not a guarantee
    * — a paste or a Bluetooth keyboard bypasses it, and this value prints on a
    * document a supervisor signs.
    */
-  block: z.string().optional(),
+  block: z.string().trim().max(50).optional(),
+}).refine((profile) => profile.full_name || profile.username, {
+  path: ['username'],
+  message: 'Enter a username or full name',
 });
 
 type ProfileValues = z.infer<typeof schema>;
@@ -46,7 +51,7 @@ type ProfileValues = z.infer<typeof schema>;
 export default function ProfileScreen() {
   const { user, updateProfile, chooseAvatar, captureAvatar, removeAvatar, logout, busy } = useApp();
   const { colors: c, elevation } = useTheme();
-  const showToast = useToast();
+  const { confirmation, confirmSuccess, dismissConfirmation } = useSuccessConfirmation();
   const styles = useMemo(() => createStyles(c), [c]);
 
   const [editing, setEditing] = useState(false);
@@ -116,6 +121,7 @@ export default function ProfileScreen() {
   const { control, handleSubmit, reset } = useForm<ProfileValues>({
     resolver: zodResolver(schema),
     values: {
+      username: user?.username ?? '',
       full_name: user?.full_name ?? '',
       student_id: user?.student_id ?? '',
       course: user?.course ?? '',
@@ -129,6 +135,7 @@ export default function ProfileScreen() {
   const onSave = handleSubmit(async (values) => {
     try {
       await updateProfile({
+        username: values.username || null,
         full_name: values.full_name,
         student_id: values.student_id || null,
         course: values.course || null,
@@ -136,7 +143,7 @@ export default function ProfileScreen() {
         block: values.block || null,
       });
       setEditing(false);
-      showToast('Profile updated');
+      confirmSuccess({ title: 'Profile updated', message: 'Your profile changes have been saved.' });
     } catch {
       Alert.alert('Could not save your profile', 'Your changes are still here. Try again.');
     }
@@ -165,6 +172,7 @@ export default function ProfileScreen() {
   return (
     <View style={styles.flex}>
       <ScreenHeader title="Profile" />
+      <SuccessConfirmation confirmation={confirmation} onDone={dismissConfirmation} />
 
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <View style={[styles.card, styles.identityCard, elevation.sm]}>
@@ -177,7 +185,7 @@ export default function ProfileScreen() {
               a photo has to first open a form they did not want to open.
             */}
             <Avatar
-              name={user.full_name}
+              name={user.username || user.full_name}
               size={64}
               uri={avatarUri}
               onPress={() => setPhotoSheet(true)}
@@ -188,7 +196,7 @@ export default function ProfileScreen() {
 
             <View style={styles.identityText}>
               <Text style={styles.identityName} numberOfLines={1}>
-                {user.full_name}
+                {user.username || user.full_name}
               </Text>
               <Text style={styles.identityMeta} numberOfLines={1}>
                 {user.email}
@@ -202,12 +210,15 @@ export default function ProfileScreen() {
 
           {editing ? (
             <View style={styles.form}>
+              <ControlledField control={control} name="username" label="Username" icon="at-outline"
+                autoCapitalize="none" />
               <ControlledField
                 control={control}
                 name="full_name"
                 label="Full name"
                 icon="person-outline"
                 autoCapitalize="words"
+                hint="Use the name your school expects on official OJT forms."
               />
               <ControlledField
                 control={control}
@@ -249,14 +260,8 @@ export default function ProfileScreen() {
             </View>
           ) : (
             <View style={styles.rows}>
-              <ListRow icon="person-outline" label="Full name" value={user.full_name} />
-              {/*
-                The email is the username — there is no separate handle, and the
-                column is `UNIQUE` with `COLLATE NOCASE`, so it is the account
-                identifier. Labelling it "Username" keeps the list uniform
-                without inventing a field that does not exist.
-              */}
-              <ListRow icon="at-outline" label="Username" value={user.email} />
+              <ListRow icon="person-outline" label="Full name" value={user.full_name || 'Add for official forms'} />
+              <ListRow icon="at-outline" label="Username" value={user.username || '—'} />
               <ListRow icon="id-card-outline" label="Student number" value={user.student_id ?? '—'} />
               <ListRow icon="book-outline" label="Course" value={user.course ?? '—'} />
               <ListRow icon="ribbon-outline" label="Year level" value={user.year_level ?? '—'} />
@@ -291,14 +296,8 @@ export default function ProfileScreen() {
           )}
         </View>
 
-        {/*
-          Sign Out stays `secondary` rather than the mockup's red. Delete Account
-          is the irreversible one and now sits in Settings carrying `danger`;
-          painting both red would flatten the difference between ending a
-          session and erasing everything.
-        */}
         <View style={styles.signOut}>
-          <Button label="Sign Out" onPress={confirmSignOut} variant="secondary" disabled={busy} fullWidth />
+          <Button label="Sign Out" onPress={confirmSignOut} variant="danger" disabled={busy} fullWidth />
         </View>
       </ScrollView>
 

@@ -138,6 +138,18 @@ it('does not print a blank form for the wrong month or reuse it for the detailed
   }));
 });
 
+it('requires a full name for the official form instead of putting a username on it', async () => {
+  const { db } = database;
+  const generate = createRecordPdfGenerator();
+  await db.runAsync('UPDATE users SET full_name = ?, username = ? WHERE id = ?', '', 'StudentHandle', userId);
+  await expect(generate(db, userId, placementId, month)).rejects.toThrow('Add your full name in Profile');
+  await db.runAsync('UPDATE users SET full_name = ? WHERE id = ?', 'Student Legal Name', userId);
+  const pdf = await generate(db, userId, placementId, month);
+  const drawing = await pageDrawing(pdf.base64);
+  expect(drawing).toContain(hex('Student Legal Name'));
+  expect(drawing).not.toContain(hex('StudentHandle'));
+});
+
 it('opens the generated official PDF locally and falls back to Android print preview without a PDF viewer', async () => {
   const generate = createRecordPdfGenerator();
   const official = await generate(database.db, userId, placementId, month);

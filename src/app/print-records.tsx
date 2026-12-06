@@ -2,11 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Link, router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomSheet } from '@/components/BottomSheet';
 import { Button } from '@/components/FormField';
 import { EmptyState } from '@/components/EmptyState';
 import { ListRow } from '@/components/ListRow';
 import { LoadingSkeleton } from '@/components/LoadingSkeleton';
+import { SuccessConfirmation } from '@/components/SuccessConfirmation';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { useApp } from '@/hooks/useApp';
 import { useTheme } from '@/hooks/useTheme';
@@ -42,6 +44,7 @@ export default function PrintRecordsScreen() {
     : null;
   const focused = useIsFocused();
   const { colors, elevation } = useTheme();
+  const { bottom } = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const userId = user?.id;
   const activePlacementId = activePlacement?.id;
@@ -71,7 +74,7 @@ export default function PrintRecordsScreen() {
   return (
     <View style={styles.flex}>
       <ScreenHeader title="Print / Save OJT" onBack={() => router.back()} />
-      <ScrollView contentContainerStyle={styles.container}>
+      <ScrollView contentContainerStyle={[styles.container, { paddingBottom: bottom + spacing.xxxl }]}>
         {status === 'loading' || (user && !placements && !loadFailed) ? (
           <LoadingSkeleton label="Loading OJT placements" />
         ) : !user ? (
@@ -199,6 +202,7 @@ function PlacementExport({ user, placement, initialMonth, lastSyncedAt, busy, se
   const summary = summarize(placement.required_hours, minutes, days);
   const document = resolveRecordPdfSelection(format, month);
   const emptyMonth = format === 'tmc' && included.length === 0 && months.size > 0;
+  const needsFullName = format === 'tmc' && !user.full_name.trim();
   const copy = RECORD_PDF_FORMAT_COPY[format];
   const previousMonth = shiftMonthIso(month, -1);
   const nextMonth = shiftMonthIso(month, 1);
@@ -209,7 +213,7 @@ function PlacementExport({ user, placement, initialMonth, lastSyncedAt, busy, se
   };
 
   const exportDocument = async (action: Action) => {
-    if (!records || !document || emptyMonth || busy || exporting.current) return;
+    if (!records || !document || emptyMonth || needsFullName || busy || exporting.current) return;
     exporting.current = true;
     setBusy(action);
     try {
@@ -303,7 +307,15 @@ function PlacementExport({ user, placement, initialMonth, lastSyncedAt, busy, se
 
       <View style={[styles.card, elevation.sm]}>
         <Text style={styles.cardTitle}>Included in this PDF</Text>
-        <ListRow icon="person-outline" label="Student" value={user.full_name} />
+        <ListRow icon="person-outline" label="Student" value={user.full_name || user.username || 'Not set'} />
+        {needsFullName ? (
+          <>
+            <Text style={styles.muted}>Add your full name in Profile before exporting the official form.</Text>
+            <Link href="/profile" asChild>
+              <Button label="Open Profile" onPress={() => {}} variant="secondary" fullWidth />
+            </Link>
+          </>
+        ) : null}
         {format === 'tmc' ? (
           <>
             <ListRow icon="calendar-outline" label="Period printed on form" value={formatMonthName(month)} />
@@ -341,12 +353,12 @@ function PlacementExport({ user, placement, initialMonth, lastSyncedAt, busy, se
           </Text>
         ) : null}
         <Button label={copy.previewLabel} onPress={() => void exportDocument('preview')} loading={busy === 'preview'}
-          disabled={busy !== null || emptyMonth} fullWidth accessibilityHint="Opens a PDF preview from your saved attendance" />
+          disabled={busy !== null || emptyMonth || needsFullName} fullWidth accessibilityHint="Opens a PDF preview from your saved attendance" />
         <Button label={copy.saveLabel} onPress={() => void exportDocument('save')} loading={busy === 'save'}
-          disabled={busy !== null || emptyMonth} variant="secondary" fullWidth
+          disabled={busy !== null || emptyMonth || needsFullName} variant="secondary" fullWidth
           accessibilityHint={Platform.OS === 'android' ? 'Choose a folder for the PDF' : 'Save the PDF in the Files app'} />
         <Button label={copy.printLabel} onPress={() => void exportDocument('print')} loading={busy === 'print'}
-          disabled={busy !== null || emptyMonth} variant="secondary" fullWidth
+          disabled={busy !== null || emptyMonth || needsFullName} variant="secondary" fullWidth
           accessibilityHint="Opens the system print dialog" />
         {Platform.OS === 'android' ? (
           <Text style={styles.muted}>To save offline, pick a folder on this device, such as Documents.</Text>
@@ -369,16 +381,10 @@ function PlacementExport({ user, placement, initialMonth, lastSyncedAt, busy, se
         )) : null}
       </BottomSheet>
 
-      <BottomSheet visible={savedFile !== null} onClose={() => setSavedFile(null)} title="PDF saved">
-        {savedFile ? (
-          <View style={styles.savedDetails}>
-            <Ionicons name="checkmark-circle-outline" size={32} color={colors.success} />
-            <Text style={styles.cardTitle} selectable>{savedFile.name}</Text>
-            <Text style={styles.muted}>{savedFile.location}</Text>
-            <Button label="Done" onPress={() => setSavedFile(null)} fullWidth />
-          </View>
-        ) : null}
-      </BottomSheet>
+      <SuccessConfirmation
+        confirmation={savedFile ? { title: 'PDF saved', detail: savedFile.name, message: savedFile.location } : null}
+        onDone={() => setSavedFile(null)}
+      />
     </>
   );
 }
@@ -450,5 +456,4 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
     monthLabel: { flex: 1, textAlign: 'center', fontSize: fontSize.md, fontWeight: fontWeight.bold, color: c.text },
     actions: { gap: spacing.md },
     summary: { gap: spacing.xs },
-    savedDetails: { gap: spacing.md },
   });

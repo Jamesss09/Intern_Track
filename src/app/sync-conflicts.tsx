@@ -19,7 +19,7 @@ const labelFor = (entity: SyncConflict['entity_type']) => ({
 const detailFor = (conflict: SyncConflict) => {
   try {
     const local = JSON.parse(conflict.local_payload) as Record<string, unknown>;
-    if (conflict.entity_type === 'profile') return String(local.full_name ?? 'Student profile');
+    if (conflict.entity_type === 'profile') return String(local.full_name || local.username || 'Student profile');
     if (conflict.entity_type === 'internship') {
       return String(local.company_name ?? 'Placement details');
     }

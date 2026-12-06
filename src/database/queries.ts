@@ -53,6 +53,7 @@ export const getUserByAuthUserId = (db: SQLiteDatabase, authUserId: string) =>
 export interface AuthenticatedUserCache {
   auth_user_id: string;
   full_name: string;
+  username?: string | null;
   email: string;
   student_id: string | null;
   course: string | null;
@@ -77,12 +78,13 @@ export const insertAuthenticatedUser = async (
 ): Promise<number> => {
   const result = await db.runAsync(
     `INSERT INTO users (
-       full_name, email, password_hash, student_id, course, year_level, block,
+       full_name, username, email, password_hash, student_id, course, year_level, block,
        created_at, updated_at, auth_user_id, cloud_version, server_updated_at,
        local_updated_at, sync_status
-     ) VALUES (?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?,
+     ) VALUES (?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?,
                strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'synced')`,
-    user.full_name,
+     user.full_name,
+     user.username ?? null,
     user.email,
     user.student_id,
     user.course,
@@ -167,6 +169,7 @@ export const updateUserProfile = (
   id: number,
   fields: {
     full_name: string;
+    username?: string | null;
     student_id: string | null;
     course: string | null;
     year_level: string | null;
@@ -175,13 +178,16 @@ export const updateUserProfile = (
 ) =>
   db.runAsync(
     `UPDATE users
-        SET full_name = ?, student_id = ?, course = ?, year_level = ?, block = ?,
+        SET full_name = ?, username = CASE WHEN ? THEN ? ELSE username END,
+            student_id = ?, course = ?, year_level = ?, block = ?,
             updated_at = datetime('now'),
             local_updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
             sync_status = 'pending',
             sync_error = NULL
       WHERE id = ?`,
-    fields.full_name,
+     fields.full_name,
+     Number(fields.username !== undefined),
+     fields.username ?? null,
     fields.student_id,
     fields.course,
     fields.year_level,
@@ -1013,6 +1019,7 @@ export const updateEntityCloudMetadata = (
 
 export interface CloudProfileCache {
   full_name: string;
+  username?: string | null;
   student_id: string | null;
   course: string | null;
   year_level: string | null;
@@ -1031,6 +1038,7 @@ export const applyCloudProfile = (
   db.runAsync(
     `UPDATE users
         SET full_name = ?,
+            username = CASE WHEN ? THEN ? ELSE username END,
             student_id = ?,
             course = ?,
             year_level = ?,
@@ -1043,7 +1051,9 @@ export const applyCloudProfile = (
             sync_status = 'synced',
             sync_error = NULL
       WHERE id = ?`,
-    profile.full_name,
+     profile.full_name,
+     Number(profile.username !== undefined),
+     profile.username ?? null,
     profile.student_id,
     profile.course,
     profile.year_level,

@@ -443,6 +443,10 @@ export const MIGRATIONS: Migration[] = [
         ON pending_auth_claims(expires_at);
     `,
   },
+  {
+    version: 8,
+    up: 'ALTER TABLE users ADD COLUMN username TEXT;',
+  },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.reduce(

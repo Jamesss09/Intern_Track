@@ -21,10 +21,14 @@ import { verifyPassword } from '@/utils/passwordHasher';
 import { computeLockout, secondsUntil } from '@/utils/rateLimiter';
 import { requestSync } from '@/services/syncScheduler';
 
-export interface RegisterInput {
-  full_name: string;
+export type RegisterInput = {
   email: string;
   password: string;
+} & ProfileMetadata & ({ username: string } | { full_name: string });
+
+interface ProfileMetadata {
+  username?: string;
+  full_name?: string;
   student_id?: string | null;
   course?: string | null;
   year_level?: string | null;
@@ -105,9 +109,10 @@ const authError = (error: unknown, fallback: string): Error => {
 };
 
 const profileMetadata = (
-  input: Omit<RegisterInput, 'email' | 'password'>,
+  input: ProfileMetadata,
 ): Record<string, string | null> => ({
-  full_name: input.full_name.trim(),
+  ...(input.username ? { username: input.username.trim() } : {}),
+  full_name: input.full_name?.trim() || null,
   student_id: input.student_id?.trim() || null,
   course: input.course?.trim() || null,
   year_level: input.year_level?.trim() || null,
@@ -144,6 +149,7 @@ const verifyLegacyPassword = async (user: User, password: string): Promise<void>
 
 interface CloudProfile {
   full_name: string;
+  username: string | null;
   student_id: string | null;
   course: string | null;
   year_level: string | null;
@@ -156,7 +162,7 @@ interface CloudProfile {
 const readCloudProfile = async (authUser: AuthUser): Promise<CloudProfile> => {
   const { data, error } = await supabase
     .from('profiles')
-    .select('full_name, student_id, course, year_level, block, version, created_at, updated_at')
+    .select('full_name, username, student_id, course, year_level, block, version, created_at, updated_at')
     .eq('id', authUser.id)
     .single();
 
@@ -166,6 +172,7 @@ const readCloudProfile = async (authUser: AuthUser): Promise<CloudProfile> => {
 
   return {
     full_name: String(data.full_name),
+    username: typeof data.username === 'string' ? data.username : null,
     student_id: typeof data.student_id === 'string' ? data.student_id : null,
     course: typeof data.course === 'string' ? data.course : null,
     year_level: typeof data.year_level === 'string' ? data.year_level : null,
@@ -228,6 +235,7 @@ const createAuthenticatedCache = async (
       auth_user_id: authUser.id,
       email,
       full_name: profile.full_name,
+      username: profile.username,
       student_id: profile.student_id,
       course: profile.course,
       year_level: profile.year_level,
@@ -451,6 +459,7 @@ export const updateProfile = async (
   id: number,
   fields: {
     full_name: string;
+    username?: string | null;
     student_id: string | null;
     course: string | null;
     year_level: string | null;
@@ -463,6 +472,7 @@ export const updateProfile = async (
     await queries.updateUserProfile(db, id, {
       ...fields,
       full_name: fields.full_name.trim(),
+      username: fields.username === undefined ? undefined : fields.username?.trim() || null,
       student_id: fields.student_id?.trim() || null,
       course: fields.course?.trim() || null,
       year_level: fields.year_level?.trim() || null,

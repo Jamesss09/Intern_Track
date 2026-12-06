@@ -69,7 +69,7 @@ const renderRecord = async (
   }
 
   const html = buildRecordHtml({
-    user,
+    user: user.full_name ? user : { ...user, full_name: user.username || 'Name not set' },
     internship,
     records,
     summary: summarize(internship.required_hours, totalMinutes, records.length),
@@ -106,6 +106,9 @@ export const createRecordPdfGenerator = () => {
     if (!user || !placement || placement.user_id !== userId || placement.deleted_at) {
       throw new Error('This OJT placement is no longer available.');
     }
+    if (month && !user.full_name.trim()) {
+      throw new Error('Add your full name in Profile before exporting the official OJT form.');
+    }
     if (month && records.length === 0) {
       const months = await queries.listMonthsWithRecords(db, placementId);
       if (months.length) throw new TmcMonthEmptyError(month, months.map((entry) => entry.month));
@@ -115,7 +118,7 @@ export const createRecordPdfGenerator = () => {
     const inputs = JSON.stringify([
       selection.format,
       month ?? generatedOn.toDateString(),
-      user.id, user.full_name, user.student_id, user.course, user.year_level, user.block,
+      user.id, user.full_name, user.username, user.student_id, user.course, user.year_level, user.block,
       placement.id, placement.company_name, placement.position, placement.required_hours,
       placement.start_date, placement.end_date, placement.is_active,
       records.map((record) => [
@@ -234,7 +237,9 @@ export const savePdf = async (base64: string, desiredName: string): Promise<Save
     file: {
       uri: destination.uri,
       name: destination.name || name,
-      location: android ? `In ${directory.name}` : 'In Files under On My iPhone › InternTrack › exports',
+      location: android
+        ? `In ${directory.name.replace(/^primary:/, '') || 'Internal storage'}`
+        : 'In Files under On My iPhone › InternTrack › exports',
     },
   };
 };

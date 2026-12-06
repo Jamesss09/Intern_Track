@@ -11,6 +11,7 @@ import {
   getPendingAuthClaimByEmail,
   getSyncState,
   getUserById,
+  insertAuthenticatedUser,
   linkUserToAuth,
   listOpenSyncConflicts,
   listReadySyncMutations,
@@ -122,6 +123,39 @@ const openMigratedDatabase = () => {
   applyThrough(sqlite, LATEST_VERSION);
   return { sqlite, db: asExpoDatabase(sqlite) };
 };
+
+it('upgrades a v7 cache without replacing names or attendance and keeps usernames separate', async () => {
+  const sqlite = new DatabaseSync(':memory:');
+  try {
+    sqlite.exec('PRAGMA foreign_keys = ON');
+    applyThrough(sqlite, 5);
+    seedVersionFive(sqlite);
+    applyThrough(sqlite, 7);
+    applyThrough(sqlite, LATEST_VERSION);
+    const db = asExpoDatabase(sqlite);
+
+    expect(await getUserById(db, 1)).toMatchObject({ full_name: 'Migration Student', username: null });
+    expect(sqlite.prepare('SELECT total_minutes FROM time_records WHERE id = 1').get()).toEqual({ total_minutes: 480 });
+    expect(sqlite.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    const usernameOnly = await insertAuthenticatedUser(db, {
+      auth_user_id: '22222222-2222-4222-8222-222222222222',
+      full_name: '',
+      username: 'TestHandle',
+      email: 'new@example.com',
+      student_id: null,
+      course: null,
+      year_level: null,
+      block: null,
+      created_at: '2026-12-06T00:00:00Z',
+      updated_at: '2026-12-06T00:00:00Z',
+      cloud_version: 1,
+      server_updated_at: '2026-12-06T00:00:00Z',
+    });
+    expect(await getUserById(db, usernameOnly)).toMatchObject({ full_name: '', username: 'TestHandle' });
+  } finally {
+    sqlite.close();
+  }
+});
 
 describe('SQLite synchronization migration', () => {
   it('upgrades v5 data without changing any existing domain value', () => {
