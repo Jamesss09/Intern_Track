@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import { BottomSheet } from '@/components/BottomSheet';
 import { Button, FormField } from '@/components/FormField';
 import { useTheme } from '@/hooks/useTheme';
@@ -74,26 +73,14 @@ export function ActivityField({ value, onChange, saveLabel }: ActivityFieldProps
             pressed && styles.cardPressed,
           ]}
         >
-          <View style={[styles.icon, { backgroundColor: hasValue ? c.primarySoft : c.surfaceAlt }]}>
-            <Ionicons
-              name={hasValue ? 'create-outline' : 'add'}
-              size={20}
-              color={hasValue ? c.primaryOnSoft : c.textMuted}
-            />
-          </View>
-
-          <View style={styles.copy}>
-            {hasValue ? (
-              <Text style={styles.value} numberOfLines={2}>{value.trim()}</Text>
-            ) : (
-              <Text style={styles.add}>Add activity</Text>
-            )}
-            <Text style={styles.hint}>
-              {hasValue ? 'Tap to edit' : 'What did you work on that day?'}
-            </Text>
-          </View>
-
-          <Ionicons name="chevron-forward" size={18} color={c.textMuted} />
+          {hasValue ? (
+            <Text style={styles.value} numberOfLines={2}>{value.trim()}</Text>
+          ) : (
+            <Text style={styles.add}>Add activity</Text>
+          )}
+          <Text style={styles.hint}>
+            {hasValue ? 'Tap to edit' : 'What did you work on that day?'}
+          </Text>
         </Pressable>
       </View>
 
@@ -139,9 +126,7 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       color: c.textMuted,
     },
     card: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.md,
+      gap: spacing.xxs,
       minHeight: HIT_SIZE,
       padding: spacing.md,
       borderWidth: 1,
@@ -153,14 +138,6 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       backgroundColor: c.primarySoft,
       borderColor: c.primaryOutline,
     },
-    icon: {
-      width: 40,
-      height: 40,
-      borderRadius: 20,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    copy: { flex: 1, gap: spacing.xxs },
     value: {
       fontSize: fontSize.sm,
       color: c.text,
