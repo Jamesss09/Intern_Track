@@ -429,6 +429,55 @@ export const getTimeRecordByIdForSync = (db: SQLiteDatabase, id: number) =>
 export const getTimeRecordByRemoteId = (db: SQLiteDatabase, remoteId: string) =>
   db.getFirstAsync<TimeRecord>('SELECT * FROM time_records WHERE remote_id = ?', [remoteId]);
 
+/** The active row that already occupies a day's start time, if any. */
+export const findActiveTimeRecordByStart = (
+  db: SQLiteDatabase,
+  internshipId: number,
+  date: string,
+  timeIn: string,
+  excludeId: number | null = null,
+) =>
+  db.getFirstAsync<TimeRecord>(
+    `SELECT * FROM time_records
+      WHERE internship_id = ?
+        AND date = ?
+        AND time_in = ?
+        AND deleted_at IS NULL
+        AND id != ?
+      LIMIT 1`,
+    internshipId,
+    date,
+    timeIn,
+    excludeId ?? -1,
+  );
+
+/**
+ * Rows that are safe to collapse: acknowledged, still visible, and not waiting
+ * on an edit of their own.
+ *
+ * A queued row is deliberately excluded. Its local content is newer than the
+ * cloud copy, and soft-deleting it between the edit and the upload would turn a
+ * correction into a deletion.
+ */
+export const listSyncedTimeRecordsForDedupe = (db: SQLiteDatabase, userId: number) =>
+  db.getAllAsync<TimeRecord>(
+    `SELECT time_records.*
+       FROM time_records
+       JOIN internships ON internships.id = time_records.internship_id
+      WHERE internships.user_id = ?
+        AND time_records.deleted_at IS NULL
+        AND time_records.sync_status = 'synced'
+        AND time_records.remote_id IS NOT NULL
+        AND NOT EXISTS (
+          SELECT 1
+            FROM sync_queue
+           WHERE sync_queue.entity_type = 'time_record'
+             AND sync_queue.entity_local_id = time_records.id
+        )
+      ORDER BY time_records.created_at ASC, time_records.id ASC`,
+    [userId],
+  );
+
 export const listTimeRecordsForSync = (db: SQLiteDatabase, userId: number) =>
   db.getAllAsync<TimeRecord>(
     `SELECT time_records.*
@@ -790,6 +839,29 @@ export const countPendingSyncMutations = async (
   (
     await db.getFirstAsync<{ count: number }>(
       'SELECT COUNT(*) AS count FROM sync_queue WHERE user_id = ?',
+      [userId],
+    )
+  )?.count ?? 0;
+
+/**
+ * Active days the cloud has not acknowledged.
+ *
+ * `countPendingSyncMutations` counts every outbox row, including the profile and
+ * avatar. Those can fail for reasons that do not touch attendance, so a student
+ * asking "is it safe to uninstall?" needs this number separately.
+ */
+export const countUnsyncedTimeRecords = async (
+  db: SQLiteDatabase,
+  userId: number,
+): Promise<number> =>
+  (
+    await db.getFirstAsync<{ count: number }>(
+      `SELECT COUNT(*) AS count
+         FROM time_records
+         JOIN internships ON internships.id = time_records.internship_id
+        WHERE internships.user_id = ?
+          AND time_records.deleted_at IS NULL
+          AND time_records.sync_status != 'synced'`,
       [userId],
     )
   )?.count ?? 0;

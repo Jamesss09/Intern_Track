@@ -58,6 +58,7 @@ export default function DashboardScreen() {
   const loadFailed = failedPlacementId === placementId;
   const restoring = sync.status === 'syncing' && sync.lastSyncedAt === null;
   const backingUp = sync.status === 'syncing' && !restoring;
+  const otherChanges = Math.max(0, sync.pending - sync.pendingRecords);
 
   /**
    * `listByInternship` is already `ORDER BY date DESC, time_in DESC`, so the
@@ -160,7 +161,7 @@ export default function DashboardScreen() {
         overflows the parent — which is why the inset is padding here.
       */}
       <View style={styles.section}>
-      {internship && (restoring || backingUp || sync.pending > 0 || sync.status === 'error' || sync.sessionExpired) ? (
+      {internship && (restoring || backingUp || sync.pendingRecords > 0 || otherChanges > 0 || sync.status === 'error' || sync.sessionExpired) ? (
         <View style={[styles.syncBanner, elevation.sm]}>
           <Text style={styles.syncText}>
             {sync.sessionExpired
@@ -169,9 +170,11 @@ export default function DashboardScreen() {
                 ? 'Restoring your saved days...'
                 : backingUp
                   ? 'Backing up your changes...'
-                  : sync.pending > 0
-                    ? `${sync.pending} ${sync.pending === 1 ? 'change is' : 'changes are'} not backed up yet.`
-                    : 'The last backup did not finish.'}
+                  : sync.pendingRecords > 0
+                    ? `${sync.pendingRecords} ${sync.pendingRecords === 1 ? 'logged day is' : 'logged days are'} not backed up yet.`
+                    : otherChanges > 0
+                      ? `${otherChanges} ${otherChanges === 1 ? 'other change is' : 'other changes are'} still backing up.`
+                      : 'Sync needs attention. Open Settings for details.'}
           </Text>
           {!restoring && !backingUp ? (
             <Text

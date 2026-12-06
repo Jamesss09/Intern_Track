@@ -423,4 +423,52 @@ describe('SQLite synchronization migration', () => {
 
     db.closeForTest();
   });
+
+  it('accepts a restored duplicate day only once v9 removes the start-time constraint', () => {
+    const sqlite = new DatabaseSync(':memory:');
+
+    try {
+      sqlite.exec('PRAGMA foreign_keys = ON');
+      applyThrough(sqlite, 5);
+      seedVersionFive(sqlite);
+      applyThrough(sqlite, 8);
+
+      const insertDuplicate = () =>
+        sqlite
+          .prepare(
+            `INSERT INTO time_records (
+               internship_id, date, time_in, time_out, break_minutes,
+               total_minutes, total_hours, notes
+             ) VALUES (1, '2026-09-01', '08:00', '17:00', 60, 480, 8, 'Restored duplicate')`,
+          )
+          .run();
+
+      // v8's partial unique index still treats two active copies as a mistake.
+      expect(insertDuplicate).toThrow(/UNIQUE/);
+
+      applyThrough(sqlite, LATEST_VERSION);
+
+      // v9 lets the pull store both long enough for the dedupe to review them.
+      expect(insertDuplicate).not.toThrow();
+
+      const total = sqlite
+        .prepare(
+          `SELECT COUNT(*) AS count
+             FROM time_records
+            WHERE date = '2026-09-01' AND time_in = '08:00'`,
+        )
+        .get() as { count: number };
+      expect(total.count).toBe(2);
+
+      const lookupIndex = sqlite
+        .prepare(
+          `SELECT name FROM sqlite_master
+            WHERE type = 'index' AND name = 'idx_time_records_day'`,
+        )
+        .get() as { name: string } | undefined;
+      expect(lookupIndex?.name).toBe('idx_time_records_day');
+    } finally {
+      sqlite.close();
+    }
+  });
 });

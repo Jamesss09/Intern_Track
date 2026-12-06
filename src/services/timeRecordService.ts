@@ -20,7 +20,12 @@ import {
 } from '@/utils/timeCalculator';
 import { summarize } from '@/utils/progressCalculator';
 import { assertRecordableDate } from '@/utils/dateRestriction';
-import { endOfMonthIso, startOfMonthIso } from '@/utils/dateFormatter';
+import {
+  endOfMonthIso,
+  formatDateWithWeekday,
+  formatTime12h,
+  startOfMonthIso,
+} from '@/utils/dateFormatter';
 import { requestSync } from '@/services/syncScheduler';
 
 export interface RecordInput extends DaySessions {
@@ -28,6 +33,24 @@ export interface RecordInput extends DaySessions {
   date: string;
   break_minutes: number;
   notes?: string | null;
+}
+
+/**
+ * A second active entry for the same placement, day, and start time.
+ *
+ * The database used to enforce this with a unique index. Build 10 removes that
+ * index so a cloud duplicate can be restored before it is reviewed or merged,
+ * which moves the rule here. The message is written for the student: it names
+ * the time and day and points at the entry they already have.
+ */
+export class DuplicateRecordError extends Error {
+  constructor(date: string, timeIn: string) {
+    super(
+      `You already logged a day starting at ${formatTime12h(timeIn)} on ` +
+        `${formatDateWithWeekday(date)}. Open that entry to edit it instead.`,
+    );
+    this.name = 'DuplicateRecordError';
+  }
 }
 
 /** Parse a `HH:MM` or numeric `H:MM` / `8:30` / `830` from a text input. */
@@ -114,6 +137,13 @@ export const createRecord = async (input: RecordInput): Promise<number> => {
     if (!internship || internship.deleted_at) {
       throw new Error('That placement is no longer available.');
     }
+    const duplicate = await queries.findActiveTimeRecordByStart(
+      db,
+      input.internship_id,
+      input.date,
+      durations.time_in,
+    );
+    if (duplicate) throw new DuplicateRecordError(input.date, durations.time_in);
     const id = await queries.insertTimeRecord(db, {
       internship_id: input.internship_id,
       date: input.date,
@@ -163,6 +193,14 @@ export const updateRecord = async (id: number, input: Omit<RecordInput, 'interns
     if (!current || current.deleted_at) throw new Error('That day is no longer in the log.');
     const internship = await queries.getInternshipByIdForSync(txn, current.internship_id);
     if (!internship) throw new Error('That placement is no longer available.');
+    const duplicate = await queries.findActiveTimeRecordByStart(
+      txn,
+      current.internship_id,
+      input.date,
+      durations.time_in,
+      id,
+    );
+    if (duplicate) throw new DuplicateRecordError(input.date, durations.time_in);
     await queries.updateTimeRecord(txn, id, {
       date: input.date,
       ...durations,

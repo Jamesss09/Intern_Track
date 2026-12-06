@@ -13,12 +13,17 @@ import * as queries from '@/database/queries';
 import { supabase } from '@/lib/supabase';
 import { cacheCloudAvatar, readAvatarBytes } from '@/services/avatarService';
 import { setSyncHandler } from '@/services/syncScheduler';
+import { collapseExactDuplicateDays } from '@/services/timeRecordDedupe';
+import { readBlobBytes } from '@/utils/blobBytes';
 
 export type SyncStatus = 'offline' | 'syncing' | 'synced' | 'error';
 
 export interface SyncSnapshot {
   status: SyncStatus;
+  /** Everything still in the outbox: profile, placement, avatar, and days. */
   pending: number;
+  /** Active days the cloud has not acknowledged yet. */
+  pendingRecords: number;
   conflicts: number;
   error: string | null;
   lastSyncedAt: string | null;
@@ -45,6 +50,7 @@ const AVATAR_BUCKET = 'interntrack-avatars';
 let snapshot: SyncSnapshot = {
   status: 'offline',
   pending: 0,
+  pendingRecords: 0,
   conflicts: 0,
   error: null,
   lastSyncedAt: null,
@@ -63,6 +69,19 @@ const messageOf = (error: unknown, fallback = 'Synchronization failed.'): string
   }
   return fallback;
 };
+
+/**
+ * Postgres reports a primary-key collision as `23505`.
+ *
+ * Every local day receives its Supabase UUID at insert time, so a retry after a
+ * lost upload response is an insert of an id that already exists. That is not a
+ * failure to report forever — it is proof the first attempt landed.
+ */
+const isDuplicateKeyError = (error: unknown): boolean =>
+  typeof error === 'object' &&
+  error !== null &&
+  'code' in error &&
+  (error as { code?: unknown }).code === '23505';
 
 const publish = (next: Partial<SyncSnapshot>) => {
   snapshot = { ...snapshot, ...next };
@@ -88,6 +107,7 @@ export const setActiveSyncUser = (userId: number | null): void => {
   snapshot = {
     status: 'offline',
     pending: 0,
+    pendingRecords: 0,
     conflicts: 0,
     error: null,
     lastSyncedAt: null,
@@ -291,6 +311,46 @@ const pushAvatar = async (item: SyncQueueItem, user: User) => {
   });
 };
 
+/**
+ * Finish a first upload that landed but whose response never arrived.
+ *
+ * The row already exists with the UUID this device generated, so the retry's
+ * insert is rejected with `23505`. Reading the current version and applying the
+ * local content once more turns that dead end into a normal acknowledged save.
+ * If the row vanished between the two calls, `null` lets the caller fall through
+ * to the usual conflict comparison.
+ */
+const adoptExistingTimeRecord = async (
+  row: TimeRecord,
+  internshipRemoteId: string,
+  authUserId: string,
+): Promise<PushResult | null> => {
+  const existing = await supabase
+    .from('time_records')
+    .select('version')
+    .eq('id', row.remote_id)
+    .eq('user_id', authUserId)
+    .maybeSingle();
+  if (existing.error) throw existing.error;
+
+  const version = Number((existing.data as { version?: number } | null)?.version);
+  if (!existing.data || !Number.isFinite(version)) return null;
+
+  const { id: _id, user_id: _userId, internship_id: _internshipId, ...changes } =
+    timeRecordPayload(row, internshipRemoteId, authUserId);
+
+  const updated = await supabase
+    .from('time_records')
+    .update(changes)
+    .eq('id', row.remote_id)
+    .eq('user_id', authUserId)
+    .eq('version', version)
+    .select('version, updated_at')
+    .maybeSingle();
+  if (updated.error) throw updated.error;
+  return updated.data as PushResult | null;
+};
+
 const pushVersionedItem = async (
   item: SyncQueueItem,
   local: User | Internship | TimeRecord,
@@ -346,8 +406,12 @@ const pushVersionedItem = async (
         .insert(payload)
         .select('version, updated_at')
         .single();
-      if (response.error) throw response.error;
-      result = response.data as PushResult;
+      if (response.error) {
+        if (!isDuplicateKeyError(response.error)) throw response.error;
+        result = await adoptExistingTimeRecord(row, internship.remote_id, authUserId);
+      } else {
+        result = response.data as PushResult;
+      }
     } else {
       const {
         id: _id,
@@ -391,15 +455,29 @@ const retryAt = (attemptCount: number) => {
   return new Date(Date.now() + delaySeconds * 1000).toISOString();
 };
 
-const push = async (user: User, expectedGeneration: number) => {
+/**
+ * Send every ready mutation, and stop only when the user changes underneath us.
+ *
+ * The old loop rethrew on the first failure. One undeliverable avatar therefore
+ * ended the pass before `pull` ran, so a download-only bug looked like a total
+ * sync failure and kept every saved day off the device. Failures are recorded
+ * and retried by the outbox on their own schedule; the first one is returned so
+ * the caller can still report an honest status.
+ */
+const push = async (
+  user: User,
+  expectedGeneration: number,
+): Promise<unknown | null> => {
   const db = await getDatabase();
   const items = await queries.listReadySyncMutations(
     db,
     user.id,
     new Date().toISOString(),
   );
+  let firstError: unknown = null;
+
   for (const item of items) {
-    if (!isCurrent(user.id, expectedGeneration)) return;
+    if (!isCurrent(user.id, expectedGeneration)) return firstError;
     try {
       const local = await readLocalEntity(item);
       if (!local) {
@@ -412,6 +490,7 @@ const push = async (user: User, expectedGeneration: number) => {
         await pushVersionedItem(item, local, user.auth_user_id!);
       }
     } catch (error) {
+      firstError ??= error;
       await queries.failSyncMutation(
         db,
         item.id,
@@ -419,9 +498,10 @@ const push = async (user: User, expectedGeneration: number) => {
         messageOf(error),
         retryAt(item.attempt_count),
       );
-      throw error;
     }
   }
+
+  return firstError;
 };
 
 const initializeLegacyBaseline = async (user: User): Promise<User> => {
@@ -540,7 +620,7 @@ const applyProfilePull = async (user: User, row: CloudProfile) => {
   if (row.avatar_path) {
     const downloaded = await supabase.storage.from(AVATAR_BUCKET).download(row.avatar_path);
     if (downloaded.error) throw downloaded.error;
-    bytes = await downloaded.data.arrayBuffer();
+    bytes = await readBlobBytes(downloaded.data);
   }
 
   await withDatabaseTransaction(async (txn) => {
@@ -636,22 +716,60 @@ const pullEntity = async (
   }
 };
 
-const pull = async (user: User, expectedGeneration: number) => {
+interface PullOutcome {
+  error: unknown | null;
+  /** True when the time-record entity finished, so the days on screen are current. */
+  recordsRestored: boolean;
+}
+
+/**
+ * Read every entity, and keep going when one of them fails.
+ *
+ * The entities are ordered because a time record cannot be filed without the
+ * placement it belongs to. Profile is independent: an unreadable avatar must not
+ * hold attendance hostage. When the internship pull fails, the record pull is
+ * deliberately skipped rather than allowed to advance its cursor past rows it
+ * would silently drop for a missing parent.
+ */
+const pull = async (
+  user: User,
+  expectedGeneration: number,
+): Promise<PullOutcome> => {
   const serverTime = await supabase.rpc('sync_server_time');
   if (serverTime.error || !serverTime.data) {
     throw serverTime.error ?? new Error('Could not read the cloud synchronization clock.');
   }
   const upperBound = String(serverTime.data);
+
+  let error: unknown = null;
+  let internshipFailed = false;
+  let recordsRestored = false;
+
   for (const entityType of ENTITY_ORDER) {
-    if (!isCurrent(user.id, expectedGeneration)) return;
-    await pullEntity(user, entityType, upperBound, expectedGeneration);
+    if (!isCurrent(user.id, expectedGeneration)) break;
+
+    if (entityType === 'time_record' && internshipFailed) {
+      error ??= new Error('Your placement could not be restored, so saved days will retry.');
+      break;
+    }
+
+    try {
+      await pullEntity(user, entityType, upperBound, expectedGeneration);
+      if (entityType === 'time_record') recordsRestored = true;
+    } catch (entityError) {
+      error ??= entityError;
+      if (entityType === 'internship') internshipFailed = true;
+    }
   }
+
+  return { error, recordsRestored };
 };
 
 const refreshCounts = async (userId: number) => {
   const db = await getDatabase();
   return {
     pending: await queries.countPendingSyncMutations(db, userId),
+    pendingRecords: await queries.countUnsyncedTimeRecords(db, userId),
     conflicts: (await queries.listOpenSyncConflicts(db, userId)).length,
   };
 };
@@ -689,15 +807,38 @@ const performSync = async (userId: number, expectedGeneration: number) => {
   publish({ status: 'syncing', ...counts, error: null, sessionExpired: false });
   try {
     const user = await ensureInitialOutbox(local);
-    await push(user, expectedGeneration);
+    const pushError = await push(user, expectedGeneration);
     if (!isCurrent(userId, expectedGeneration)) return;
-    await pull(user, expectedGeneration);
+
+    const pulled = await pull(user, expectedGeneration);
     if (!isCurrent(userId, expectedGeneration)) return;
+
+    let dedupeError: unknown = null;
+    let cleanupError: unknown = null;
+    if (pulled.recordsRestored) {
+      try {
+        const collapsed = await collapseExactDuplicateDays(userId);
+        if (collapsed > 0 && isCurrent(userId, expectedGeneration)) {
+          // These tombstones were queued after the push pass that just ran.
+          cleanupError = await push(user, expectedGeneration);
+        }
+      } catch (error) {
+        dedupeError = error;
+      }
+    }
+    if (!isCurrent(userId, expectedGeneration)) return;
+
+    const error = pushError ?? pulled.error ?? dedupeError ?? cleanupError;
     publish({
-      status: 'synced',
+      status: error ? 'error' : 'synced',
       ...(await refreshCounts(userId)),
-      error: null,
-      lastSyncedAt: new Date().toISOString(),
+      error: error ? messageOf(error) : null,
+      // A completed pull is what the dashboard and Records reload on. It stays
+      // true even if an unrelated upload failed, so a stuck avatar cannot leave
+      // the app in "Restoring your saved days..." forever.
+      lastSyncedAt: pulled.recordsRestored
+        ? new Date().toISOString()
+        : snapshot.lastSyncedAt,
       sessionExpired: false,
     });
   } catch (error) {
@@ -725,6 +866,7 @@ export const syncNow = (userId: number): Promise<void> => {
           if (isCurrent(userId, expectedGeneration)) {
             const counts = await refreshCounts(userId).catch(() => ({
               pending: snapshot.pending,
+              pendingRecords: snapshot.pendingRecords,
               conflicts: snapshot.conflicts,
             }));
             publish({
@@ -815,7 +957,7 @@ const applyConflictRemote = async (
     if (row.avatar_path) {
       const downloaded = await supabase.storage.from(AVATAR_BUCKET).download(row.avatar_path);
       if (downloaded.error) throw downloaded.error;
-      bytes = await downloaded.data.arrayBuffer();
+      bytes = await readBlobBytes(downloaded.data);
     }
     await withDatabaseTransaction(async (db) => {
       const avatarPath = cacheCloudAvatar(user.id, row.avatar_path ? bytes : null);

@@ -67,13 +67,18 @@ export default function SettingsScreen() {
    * `YYYY-MM-DD` by splitting on `-`, so a full timestamp would produce an
    * invalid day. `Intl` handles the instant directly.
    */
-  const lastBackup = sync.lastSyncedAt
+  const lastSync = sync.lastSyncedAt
     ? `${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(
         new Date(sync.lastSyncedAt),
       )}, ${new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(
         new Date(sync.lastSyncedAt),
       )}`
     : 'Not yet';
+
+  // `pending` counts every outbox row, profile and avatar included. A student
+  // deciding whether it is safe to uninstall needs the day count on its own, so
+  // the two are shown separately instead of one combined "changes" number.
+  const otherChanges = Math.max(0, sync.pending - sync.pendingRecords);
 
   return (
     <View style={styles.flex}>
@@ -172,17 +177,25 @@ export default function SettingsScreen() {
         <View style={[styles.card, elevation.sm]}>
           <Text style={styles.cardTitle}>Cloud backup</Text>
           <View style={styles.backupRow}>
-            <Text style={styles.backupLabel}>Last backup</Text>
-            <Text style={styles.backupValue}>{lastBackup}</Text>
+            <Text style={styles.backupLabel}>Last sync</Text>
+            <Text style={styles.backupValue}>{lastSync}</Text>
           </View>
           <View style={styles.backupRow}>
-            <Text style={styles.backupLabel}>Waiting to back up</Text>
+            <Text style={styles.backupLabel}>Days not backed up</Text>
             <Text style={styles.backupValue}>
-              {sync.pending === 0
-                ? 'Nothing'
-                : `${sync.pending} ${sync.pending === 1 ? 'change' : 'changes'}`}
+              {sync.pendingRecords === 0
+                ? 'None'
+                : `${sync.pendingRecords} ${sync.pendingRecords === 1 ? 'day' : 'days'}`}
             </Text>
           </View>
+          {otherChanges > 0 ? (
+            <View style={styles.backupRow}>
+              <Text style={styles.backupLabel}>Other changes</Text>
+              <Text style={styles.backupValue}>
+                {otherChanges} {otherChanges === 1 ? 'change' : 'changes'}
+              </Text>
+            </View>
+          ) : null}
           {sync.error ? (
             <View style={styles.errorBox}>
               <Text style={styles.errorLabel}>Last error</Text>

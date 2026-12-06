@@ -30,8 +30,11 @@ const SERVER_TIME = '2026-11-30T12:00:00.000Z';
 
 let testDb: ReturnType<typeof createTestDatabase>;
 let insertedPayloads: unknown[];
+let updatedPayloads: unknown[];
 let updateResult: { version: number; updated_at: string } | null;
 let remoteRecord: Record<string, unknown> | null;
+let pullRows: Record<string, unknown[]>;
+let insertError: { code: string; message: string } | null;
 
 const builderFor = (table: string) => {
   let mode: 'read' | 'insert' | 'update' = 'read';
@@ -45,13 +48,14 @@ const builderFor = (table: string) => {
     insertedPayloads.push(payload);
     return builder;
   });
-  builder.update = jest.fn(() => {
+  builder.update = jest.fn((payload: unknown) => {
     mode = 'update';
+    updatedPayloads.push(payload);
     return builder;
   });
   builder.single = jest.fn(async () => ({
-    data: { version: 1, updated_at: SERVER_TIME },
-    error: null,
+    data: insertError ? null : { version: 1, updated_at: SERVER_TIME },
+    error: insertError,
   }));
   builder.maybeSingle = jest.fn(async () => {
     if (mode === 'update') return { data: updateResult, error: null };
@@ -59,7 +63,10 @@ const builderFor = (table: string) => {
     return { data: null, error: null };
   });
   builder.then = (onFulfilled: unknown, onRejected: unknown) =>
-    Promise.resolve({ data: [], error: null }).then(
+    Promise.resolve({
+      data: mode === 'read' ? (pullRows[table] ?? []) : [],
+      error: null,
+    }).then(
       onFulfilled as (value: unknown) => unknown,
       onRejected as (reason: unknown) => unknown,
     );
@@ -89,13 +96,38 @@ const seedAccount = (recordVersion: number) => {
   ).run(RECORD_REMOTE_ID, recordVersion, SERVER_TIME, SERVER_TIME);
 };
 
+/** One row as it would come back from `public.time_records`. */
+const cloudRecord = (overrides: Record<string, unknown> = {}) => ({
+  id: RECORD_REMOTE_ID,
+  user_id: AUTH_ID,
+  internship_id: INTERNSHIP_REMOTE_ID,
+  date: '2026-12-06',
+  time_in: '08:00',
+  time_out: '12:00',
+  am_time_in: '08:00',
+  am_time_out: '12:00',
+  pm_time_in: null,
+  pm_time_out: null,
+  break_minutes: 0,
+  total_minutes: 240,
+  notes: null,
+  version: 1,
+  created_at: '2026-12-06T00:00:00.000Z',
+  updated_at: '2026-12-06T00:00:00.000Z',
+  deleted_at: null,
+  ...overrides,
+});
+
 beforeEach(() => {
   jest.clearAllMocks();
   setActiveSyncUser(null);
   testDb = createTestDatabase();
   insertedPayloads = [];
+  updatedPayloads = [];
   updateResult = { version: 3, updated_at: SERVER_TIME };
   remoteRecord = null;
+  pullRows = {};
+  insertError = null;
   jest.mocked(getDatabase).mockResolvedValue(testDb.db);
   jest.mocked(withDatabaseTransaction).mockImplementation((task) => testDb.transaction(task));
   jest.mocked(Network.getNetworkStateAsync).mockResolvedValue({
@@ -246,5 +278,91 @@ describe('versioned cloud synchronization', () => {
       error: null,
     });
     expect(supabase.from).not.toHaveBeenCalled();
+  });
+
+  it('restores two cloud copies of a relogged day and collapses the exact duplicate', async () => {
+    seedAccount(1);
+    testDb.native.prepare('DELETE FROM time_records').run();
+
+    const older = cloudRecord({
+      id: '44444444-4444-4444-8444-444444444444',
+      created_at: '2026-12-06T01:00:00.000Z',
+      updated_at: '2026-12-06T01:00:00.000Z',
+    });
+    const newer = cloudRecord({
+      id: '55555555-5555-4555-8555-555555555555',
+      created_at: '2026-12-06T02:00:00.000Z',
+      updated_at: '2026-12-06T02:00:00.000Z',
+    });
+    pullRows.time_records = [older, newer];
+    setActiveSyncUser(1);
+
+    await syncNow(1);
+
+    await expect(queries.listTimeRecords(testDb.db, 1)).resolves.toEqual([
+      expect.objectContaining({ remote_id: older.id, date: '2026-12-06' }),
+    ]);
+
+    const all = await queries.listTimeRecordsByInternshipForSync(testDb.db, 1);
+    expect(all).toHaveLength(2);
+    expect(all.find((row) => row.remote_id === newer.id)).toMatchObject({
+      deleted_at: expect.any(String),
+    });
+    expect(updatedPayloads).toContainEqual(
+      expect.objectContaining({ deleted_at: expect.any(String) }),
+    );
+    expect(getSyncSnapshot()).toMatchObject({
+      status: 'synced',
+      pending: 0,
+      pendingRecords: 0,
+    });
+  });
+
+  it('keeps pulling days when the profile avatar cannot be downloaded', async () => {
+    seedAccount(1);
+    testDb.native.prepare('DELETE FROM time_records').run();
+
+    pullRows.profiles = [{ id: AUTH_ID, avatar_path: 'missing.jpg' }];
+    pullRows.time_records = [cloudRecord()];
+    jest.mocked(supabase.storage.from).mockReturnValue({
+      download: jest.fn().mockResolvedValue({
+        data: null,
+        error: new Error('storage unavailable'),
+      }),
+    } as never);
+    setActiveSyncUser(1);
+
+    await syncNow(1);
+
+    await expect(queries.listTimeRecords(testDb.db, 1)).resolves.toHaveLength(1);
+    expect(getSyncSnapshot()).toMatchObject({ status: 'error' });
+    expect(getSyncSnapshot().lastSyncedAt).not.toBeNull();
+    expect(getSyncSnapshot().error).toContain('storage unavailable');
+  });
+
+  it('adopts a record whose first upload landed but whose response was lost', async () => {
+    seedAccount(0);
+    insertError = {
+      code: '23505',
+      message: 'duplicate key value violates unique constraint "time_records_pkey"',
+    };
+    remoteRecord = { version: 2 };
+    updateResult = { version: 3, updated_at: SERVER_TIME };
+    await queries.enqueueSyncMutation(testDb.db, {
+      userId: 1,
+      entityType: 'time_record',
+      entityLocalId: 1,
+      entityRemoteId: RECORD_REMOTE_ID,
+      expectedVersion: 0,
+    });
+    setActiveSyncUser(1);
+
+    await syncNow(1);
+
+    await expect(queries.countPendingSyncMutations(testDb.db, 1)).resolves.toBe(0);
+    await expect(queries.getTimeRecordByIdForSync(testDb.db, 1)).resolves.toMatchObject({
+      cloud_version: 3,
+      sync_status: 'synced',
+    });
   });
 });

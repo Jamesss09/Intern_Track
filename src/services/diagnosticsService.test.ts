@@ -61,6 +61,7 @@ it('builds a useful report without identity or OJT content', async () => {
   const result = await buildPilotDiagnostics(user, {
     status: 'synced',
     pending: 0,
+    pendingRecords: 0,
     conflicts: 0,
     error: null,
     lastSyncedAt: '2026-11-30T10:00:00.000Z',

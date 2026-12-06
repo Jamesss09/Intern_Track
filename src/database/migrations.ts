@@ -447,6 +447,23 @@ export const MIGRATIONS: Migration[] = [
     version: 8,
     up: 'ALTER TABLE users ADD COLUMN username TEXT;',
   },
+
+  // v9 lets a restored cloud duplicate exist long enough to be reviewed.
+  //
+  // v8 made the day-start index partial, so soft-deleted copies could coexist,
+  // but an *active* duplicate still failed the insert. A pull that met two cloud
+  // rows for the same day therefore stopped at the second one. The rule now
+  // lives in `timeRecordService` (which refuses a new duplicate with a readable
+  // message) and exact copies are collapsed by `timeRecordDedupe`; the index
+  // stays as a lookup index rather than a constraint. See build 10 notes.
+  {
+    version: 9,
+    up: `
+      DROP INDEX IF EXISTS idx_time_records_no_duplicate;
+      CREATE INDEX IF NOT EXISTS idx_time_records_day
+        ON time_records (internship_id, date, time_in);
+    `,
+  },
 ];
 
 export const LATEST_VERSION = MIGRATIONS.reduce(
