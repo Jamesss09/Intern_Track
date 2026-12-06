@@ -743,6 +743,64 @@ export const syncNow = (userId: number): Promise<void> => {
   return running;
 };
 
+export type RecordBackupState = 'synced' | 'conflict' | 'pending';
+
+export interface RecordBackupResult {
+  state: RecordBackupState;
+  /** The last upload error, when one is known. Null while simply still pending. */
+  error: string | null;
+}
+
+/**
+ * Waits for one specific record's upload to reach a terminal state.
+ *
+ * The caller has already saved locally; this exists so the success sheet can say
+ * "backed up" only when the cloud actually acknowledged the row. `syncNow` is
+ * started here as well as by the mutation, because joining the pass is harmless
+ * and it makes the wait deterministic for an edited record whose original
+ * mutation may already have completed.
+ *
+ * The timeout is deliberate: an offline or slow device must not hold the form
+ * hostage. Returning `pending` is a truthful result, not an error, and the
+ * background retry plus Settings' Sync now can finish the job later.
+ */
+export const waitForTimeRecordBackup = async (
+  userId: number,
+  recordId: number,
+  timeoutMs = 6_000,
+): Promise<RecordBackupResult> => {
+  if (activeUserId !== userId) {
+    return { state: 'pending', error: 'Sign in again to back up this change.' };
+  }
+
+  const network = await Network.getNetworkStateAsync().catch(() => null);
+  if (network && (network.isConnected === false || network.isInternetReachable === false)) {
+    return { state: 'pending', error: null };
+  }
+
+  void syncNow(userId);
+  const deadline = Date.now() + timeoutMs;
+
+  while (true) {
+    const db = await getDatabase();
+    const record = await queries.getTimeRecordByIdForSync(db, recordId);
+    if (!record) return { state: 'pending', error: null };
+    if (record.sync_status === 'synced') return { state: 'synced', error: null };
+    if (record.sync_status === 'conflict') return { state: 'conflict', error: null };
+
+    const queued = await queries.getSyncQueueItem(db, userId, 'time_record', recordId);
+    if (queued?.last_error) {
+      return { state: 'pending', error: queued.last_error };
+    }
+
+    if (Date.now() >= deadline) {
+      return { state: 'pending', error: snapshot.error };
+    }
+
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+};
+
 export const listConflicts = async (userId: number): Promise<SyncConflict[]> =>
   queries.listOpenSyncConflicts(await getDatabase(), userId);
 

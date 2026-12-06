@@ -24,6 +24,7 @@ import { BottomSheet } from '@/components/BottomSheet';
 import { CalendarPicker } from '@/components/CalendarPicker';
 import { TimePickerField } from '@/components/TimePickerField';
 import * as timeRecordService from '@/services/timeRecordService';
+import * as syncService from '@/services/syncService';
 import {
   TimeCalculationError,
   computeDayMinutes,
@@ -289,6 +290,7 @@ export default function AddRecordScreen() {
     clearError();
 
     try {
+      let savedId: number;
       if (isEdit && recordId !== null) {
         await timeRecordService.updateRecord(recordId, {
           date: values.date,
@@ -296,8 +298,9 @@ export default function AddRecordScreen() {
           break_minutes: breakMinutes,
           notes: values.notes || null,
         });
+        savedId = recordId;
       } else {
-        await timeRecordService.createRecord({
+        savedId = await timeRecordService.createRecord({
           internship_id: internship.id,
           date: values.date,
           ...sessions,
@@ -308,8 +311,29 @@ export default function AddRecordScreen() {
 
       // The day is already committed. A failed dashboard refresh should not
       // tell the student to retry the write and create a duplicate.
-      await refreshSummary().catch(() => undefined);
-      confirmSuccess({ title: isEdit ? 'Changes saved' : 'Day logged', icon: 'calendar-outline', onDone: () => router.back() });
+      const [backup] = await Promise.all([
+        syncService.waitForTimeRecordBackup(internship.user_id, savedId),
+        refreshSummary().catch(() => undefined),
+      ]);
+
+      /**
+       * A local write is not a backup. The sheet only claims "backed up" when
+       * this row's own upload was acknowledged; otherwise it says so plainly
+       * and leaves the retry to the background worker and Settings.
+       */
+      const message =
+        backup.state === 'synced'
+          ? 'Backed up to your account.'
+          : backup.state === 'conflict'
+            ? 'Saved on this device. Open Settings and review the account version to finish backing it up.'
+            : 'Saved on this device - not backed up yet. Open Settings to retry or see what went wrong.';
+
+      confirmSuccess({
+        title: isEdit ? 'Changes saved' : 'Day logged',
+        message,
+        icon: 'calendar-outline',
+        onDone: () => router.back(),
+      });
     } catch (error) {
       /**
        * Ordered by how specific the message is. A `DateRestrictionError` is the

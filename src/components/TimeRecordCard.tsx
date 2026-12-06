@@ -55,9 +55,9 @@ export const TimeRecordCard = ({ record, onPress, placement }: TimeRecordCardPro
 
   const status = outsidePlacement ? 'outside your placement dates' : 'within your placement';
   const syncLabel = {
-    local: 'Saved on this device',
-    pending: 'Saved on this device',
-    error: 'Saved on this device',
+    local: 'Not backed up',
+    pending: 'Not backed up',
+    error: 'Not backed up',
     conflict: 'Review changes in Settings',
     synced: '',
   }[record.sync_status];

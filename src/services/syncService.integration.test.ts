@@ -3,7 +3,7 @@ import { getDatabase, withDatabaseTransaction } from '@/database/database';
 import * as queries from '@/database/queries';
 import { supabase } from '@/lib/supabase';
 import { createTestDatabase } from '@/test/sqliteTestDatabase';
-import { getSyncSnapshot, setActiveSyncUser, syncNow } from './syncService';
+import { getSyncSnapshot, setActiveSyncUser, syncNow, waitForTimeRecordBackup } from './syncService';
 
 jest.mock('expo-network', () => ({ getNetworkStateAsync: jest.fn() }));
 jest.mock('@/database/database', () => ({
@@ -205,5 +205,46 @@ describe('versioned cloud synchronization', () => {
       pending: 0,
       conflicts: 1,
     });
+  });
+
+  it('confirms a record that is already in the account', async () => {
+    seedAccount(1);
+    testDb.native
+      .prepare("UPDATE time_records SET sync_status = 'synced' WHERE id = 1")
+      .run();
+    setActiveSyncUser(1);
+
+    await expect(waitForTimeRecordBackup(1, 1, 100)).resolves.toEqual({
+      state: 'synced',
+      error: null,
+    });
+  });
+
+  it('reports a conflict instead of claiming a backup', async () => {
+    seedAccount(2);
+    testDb.native
+      .prepare("UPDATE time_records SET sync_status = 'conflict' WHERE id = 1")
+      .run();
+    setActiveSyncUser(1);
+
+    await expect(waitForTimeRecordBackup(1, 1, 100)).resolves.toEqual({
+      state: 'conflict',
+      error: null,
+    });
+  });
+
+  it('returns pending without waiting when the device is offline', async () => {
+    seedAccount(0);
+    jest.mocked(Network.getNetworkStateAsync).mockResolvedValue({
+      isConnected: false,
+      isInternetReachable: false,
+    } as never);
+    setActiveSyncUser(1);
+
+    await expect(waitForTimeRecordBackup(1, 1, 5_000)).resolves.toEqual({
+      state: 'pending',
+      error: null,
+    });
+    expect(supabase.from).not.toHaveBeenCalled();
   });
 });
