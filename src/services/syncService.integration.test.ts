@@ -349,8 +349,12 @@ describe('versioned cloud synchronization', () => {
       code: '23505',
       message: 'duplicate key value violates unique constraint "time_records_pkey"',
     };
-    remoteRecord = { version: 2 };
-    updateResult = { version: 3, updated_at: SERVER_TIME };
+    remoteRecord = cloudRecord({
+      date: '2026-11-30',
+      notes: 'Local work',
+      version: 2,
+      updated_at: SERVER_TIME,
+    });
     await queries.enqueueSyncMutation(testDb.db, {
       userId: 1,
       entityType: 'time_record',
@@ -364,9 +368,10 @@ describe('versioned cloud synchronization', () => {
 
     await expect(queries.countPendingSyncMutations(testDb.db, 1)).resolves.toBe(0);
     await expect(queries.getTimeRecordByIdForSync(testDb.db, 1)).resolves.toMatchObject({
-      cloud_version: 3,
+      cloud_version: 2,
       sync_status: 'synced',
     });
+    expect(updatedPayloads).toEqual([]);
   });
 
   it('adopts a placement whose first upload landed but whose response was lost', async () => {
@@ -386,8 +391,19 @@ describe('versioned cloud synchronization', () => {
       code: '23505',
       message: 'duplicate key value violates unique constraint "internships_pkey"',
     };
-    remoteInternship = { version: 4 };
-    updateResult = { version: 5, updated_at: SERVER_TIME };
+    remoteInternship = {
+      id: INTERNSHIP_REMOTE_ID,
+      user_id: AUTH_ID,
+      company_name: 'Acme',
+      position: 'Intern',
+      required_hours: 400,
+      start_date: '2026-11-01',
+      end_date: null,
+      is_active: true,
+      deleted_at: null,
+      version: 4,
+      updated_at: SERVER_TIME,
+    };
     await queries.enqueueSyncMutation(testDb.db, {
       userId: 1,
       entityType: 'internship',
@@ -401,9 +417,41 @@ describe('versioned cloud synchronization', () => {
 
     await expect(queries.countPendingSyncMutations(testDb.db, 1)).resolves.toBe(0);
     await expect(queries.getInternshipByIdForSync(testDb.db, 1)).resolves.toMatchObject({
-      cloud_version: 5,
+      cloud_version: 4,
       sync_status: 'synced',
     });
+    expect(updatedPayloads).toEqual([]);
+  });
+
+  it('keeps a newer cloud row when a restored day reuses its UUID', async () => {
+    seedAccount(0);
+    insertError = {
+      code: '23505',
+      message: 'duplicate key value violates unique constraint "time_records_pkey"',
+    };
+    remoteRecord = cloudRecord({
+      date: '2026-11-30',
+      notes: 'Corrected on another device',
+      version: 2,
+      updated_at: SERVER_TIME,
+    });
+    await queries.enqueueSyncMutation(testDb.db, {
+      userId: 1,
+      entityType: 'time_record',
+      entityLocalId: 1,
+      entityRemoteId: RECORD_REMOTE_ID,
+      expectedVersion: 0,
+    });
+    setActiveSyncUser(1);
+
+    await syncNow(1);
+
+    await expect(queries.countPendingSyncMutations(testDb.db, 1)).resolves.toBe(0);
+    await expect(queries.getTimeRecordByIdForSync(testDb.db, 1)).resolves.toMatchObject({
+      notes: 'Local work',
+      sync_status: 'conflict',
+    });
+    expect(getSyncSnapshot()).toMatchObject({ conflicts: 1 });
   });
 
   it('runs a background pass without a mounted app and releases the slot', async () => {

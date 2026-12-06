@@ -315,10 +315,10 @@ const pushAvatar = async (item: SyncQueueItem, user: User) => {
  * Finish a first upload that landed but whose response never arrived.
  *
  * The row already exists with the UUID this device generated, so the retry's
- * insert is rejected with `23505`. Reading the current version and applying the
- * local content once more turns that dead end into a normal acknowledged save.
- * If the row vanished between the two calls, `null` lets the caller fall through
- * to the usual conflict comparison.
+ * insert is rejected with `23505`. If the cloud content still matches the local
+ * row, the first attempt simply succeeded and the current version is adopted.
+ * If they differ, the caller records a conflict instead: a backup restored on a
+ * second device must never overwrite a newer correction in the cloud.
  */
 const adoptExistingVersionedRow = async (
   table: 'internships' | 'time_records',
@@ -328,25 +328,23 @@ const adoptExistingVersionedRow = async (
 ): Promise<PushResult | null> => {
   const existing = await supabase
     .from(table)
-    .select('version')
+    .select('*')
     .eq('id', remoteId)
     .eq('user_id', authUserId)
     .maybeSingle();
   if (existing.error) throw existing.error;
 
-  const version = Number((existing.data as { version?: number } | null)?.version);
-  if (!existing.data || !Number.isFinite(version)) return null;
+  const remote = existing.data as Record<string, unknown> | null;
+  const version = Number(remote?.version);
+  const updatedAt = remote?.updated_at;
+  if (!remote || !Number.isFinite(version) || typeof updatedAt !== 'string') return null;
 
-  const updated = await supabase
-    .from(table)
-    .update(changes)
-    .eq('id', remoteId)
-    .eq('user_id', authUserId)
-    .eq('version', version)
-    .select('version, updated_at')
-    .maybeSingle();
-  if (updated.error) throw updated.error;
-  return updated.data as PushResult | null;
+  const sameContent = Object.entries(changes).every(
+    ([field, value]) => remote[field] === value,
+  );
+  if (!sameContent) return null;
+
+  return { version, updated_at: updatedAt };
 };
 
 const pushVersionedItem = async (
