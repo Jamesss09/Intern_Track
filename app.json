@@ -14,7 +14,7 @@
     "android": {
       "package": "com.interntrack.app",
       "adaptiveIcon": {
-        "backgroundColor": "#3C2274",
+        "backgroundColor": "#F7F7F8",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
