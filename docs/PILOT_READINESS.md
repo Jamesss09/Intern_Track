@@ -187,6 +187,9 @@ device. Include a low-memory Android device if possible.
 - Downloaded APK verified with Android build tools: package
   `com.interntrack.app`, version `2.1.0` (`11`), `minSdkVersion 24`,
   `targetSdkVersion 36`, valid APK v2 signature.
+- Signing certificate matches the downloaded build 9 APK (SHA-256
+  `b4f41b2d65c73e847bf140a5cf32c5a0971b90e21b2c989f4d3030e47e68b500`),
+  allowing an in-place update without uninstalling.
 - APK SHA-256:
   `c01af8ae150cd71788cd5e2a8ac1b547a3ccdf51409950bebe8f8ebb64c84ff3`.
 
