@@ -6,7 +6,8 @@ import {
   Text,
   View,
 } from 'react-native';
-import { Link, useFocusEffect } from 'expo-router';
+import { Link, router, useFocusEffect } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useApp } from '@/hooks/useApp';
 import { useTheme } from '@/hooks/useTheme';
 import { Button } from '@/components/FormField';
@@ -19,7 +20,7 @@ import { ProgressBar } from '@/components/ProgressBar';
 import * as timeRecordService from '@/services/timeRecordService';
 import type { DailyTotal } from '@/services/timeRecordService';
 import { formatHours } from '@/utils/progressCalculator';
-import { formatShortDate, formatTimeRange, todayIso } from '@/utils/dateFormatter';
+import { formatDateWithWeekday, formatShortDate, formatTimeRange, todayIso } from '@/utils/dateFormatter';
 import { firstNameOf } from '@/utils/nameFormatter';
 import {
   contentWidth,
@@ -41,14 +42,18 @@ export default function DashboardScreen() {
   // redirects to login for anything that is not authenticated, so every `?? ''`
   // below is a type-narrowing fallback rather than a state this screen renders.
   const { colors: c, elevation } = useTheme();
+  const { top } = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(c), [c]);
 
-  const [activity, setActivity] = useState<{ placementId: number; today: DailyTotal | null; recent: TimeRecord[] } | null>(null);
+  const [activity, setActivity] = useState<{
+    placementId: number; today: DailyTotal | null; todayRecord: TimeRecord | undefined; recent: TimeRecord[];
+  } | null>(null);
   const [failedPlacementId, setFailedPlacementId] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const placementId = internship?.id;
   const current = activity?.placementId === placementId ? activity : null;
   const today = current?.today;
+  const todayRecord = current?.todayRecord;
   const recent = current?.recent ?? [];
   const loadFailed = failedPlacementId === placementId;
 
@@ -66,9 +71,11 @@ export default function DashboardScreen() {
         timeRecordService.listByInternship(placementId),
         refreshSummary(),
       ]);
+      const date = todayIso();
       setActivity({
         placementId,
-        today: days.find((day) => day.date === todayIso()) ?? null,
+        today: days.find((day) => day.date === date) ?? null,
+        todayRecord: records.find((record) => record.date === date),
         recent: records.slice(0, RECENT_LIMIT),
       });
     } catch {
@@ -94,7 +101,7 @@ export default function DashboardScreen() {
     }
   }, [load]);
 
-  const firstName = firstNameOf(user?.full_name ?? '');
+  const firstName = user?.username || firstNameOf(user?.full_name ?? '');
 
   return (
     <ScrollView
@@ -109,7 +116,7 @@ export default function DashboardScreen() {
         avatar — and the progress card below has to tuck *under* this one, which
         a fixed-height header component has no way to allow.
       */}
-      <View style={styles.hero}>
+      <View style={[styles.hero, { paddingTop: top + spacing.lg }]}>
         <View style={styles.heroInner}>
           <View style={styles.heroText}>
             <Text style={styles.greeting} numberOfLines={1}>
@@ -129,10 +136,9 @@ export default function DashboardScreen() {
             the one the student set on Profile.
           */}
           <Avatar
-            name={user?.full_name ?? ''}
+            name={user?.username || user?.full_name || ''}
             size={56}
             uri={resolveAvatarUri(user?.avatar_path)}
-            onDark
           />
         </View>
       </View>
@@ -165,31 +171,34 @@ export default function DashboardScreen() {
         </View>
       ) : (
         <>
-          {/*
-            The negative top margin is what makes this card straddle the band's
-            edge. It is why the container below sets no `gap` — a `gap` would be
-            added on top of the negative margin and drag the card back down by
-            one step. Children own their own spacing instead.
-          */}
-          <View style={[styles.card, styles.progressCard, elevation.md]}>
+          <View style={[styles.card, styles.mainCard, elevation.sm]}>
             <View style={styles.progressHeader}>
               <Text style={styles.cardTitle}>Today</Text>
-              <Text style={styles.muted}>
-                {today ? `${formatHours(today.total_hours)} hrs logged` : 'No hours logged yet'}
-              </Text>
+              <Text style={styles.muted}>{formatDateWithWeekday(todayIso())}</Text>
             </View>
-            <Link href="/add-record" asChild>
-              <Button label="Log a Day" onPress={() => {}} fullWidth />
+            <Text style={styles.todayText}>{today ? `${formatHours(today.total_hours)} hrs logged` : 'No hours logged yet'}</Text>
+            <Link href={todayRecord ? { pathname: '/add-record', params: { id: String(todayRecord.id) } } : '/add-record'} asChild>
+              <Button label={todayRecord ? 'Edit Today’s Log' : 'Log a Day'} onPress={() => {}} fullWidth />
             </Link>
-
+          </View>
+          <View style={[styles.card, styles.mainCard, elevation.sm]}>
             <View style={styles.progressHeader}>
-              <Text style={styles.cardTitle}>OJT progress</Text>
+              <Text style={styles.cardTitle}>OJT hours</Text>
               <Text style={styles.percent}>{summary.percent.toFixed(0)}%</Text>
             </View>
-            <Text style={styles.muted}>
-              {formatHours(summary.completed)} of {formatHours(summary.required)} required hours completed
-            </Text>
             <ProgressBar progress={summary.percent} height={10} showLabel={false} />
+            <View style={styles.metrics}>
+              {([
+                ['Completed', summary.completed],
+                ['Required', summary.required],
+                ['Remaining', summary.remaining],
+              ] as const).map(([label, hours]) => (
+                <View key={label} style={styles.metric}>
+                  <Text style={styles.todayText}>{formatHours(hours)}</Text>
+                  <Text style={styles.muted}>{label}</Text>
+                </View>
+              ))}
+            </View>
           </View>
 
           <View style={[styles.card, elevation.sm]}>
@@ -205,12 +214,6 @@ export default function DashboardScreen() {
               recent.map((record, index) => (
                 <View key={record.id}>
                   {index > 0 ? <View style={styles.hairline} /> : null}
-                  {/*
-                    Read-only on purpose. `ListRow` only draws a chevron when a
-                    row is tappable, and these open onto the full Records list
-                    rather than anything about *this* entry — so they do not
-                    claim to be buttons.
-                  */}
                   <ListRow
                     icon="time-outline"
                     label={`${formatShortDate(record.date)} · ${formatTimeRange(
@@ -218,6 +221,7 @@ export default function DashboardScreen() {
                       record.time_out,
                     )}`}
                     value={`${formatHours(record.total_hours)}h`}
+                    onPress={() => router.push({ pathname: '/add-record', params: { id: String(record.id) } })}
                   />
                 </View>
               ))
@@ -252,11 +256,8 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
     body: { paddingVertical: spacing.lg },
 
     hero: {
-      backgroundColor: c.brandDark,
-      paddingTop: spacing.lg,
-      // Deep enough to read as a band on its own, and to leave the sliver of
-      // navy that shows below the overlapping card.
-      paddingBottom: spacing.xxxl,
+      backgroundColor: c.bg,
+      paddingBottom: spacing.xl,
     },
     heroInner: {
       ...contentWidth,
@@ -281,13 +282,12 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
     greeting: {
       fontSize: fontSize.display,
       fontWeight: fontWeight.bold,
-      color: c.onBrand,
+      color: c.text,
       lineHeight: scaledLine(fontSize.display, 1.1),
     },
     placement: {
       fontSize: fontSize.sm,
-      color: c.onBrand,
-      opacity: 0.75,
+      color: c.textMuted,
     },
 
     card: {
@@ -297,9 +297,7 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       borderColor: c.border,
       padding: spacing.lg,
     },
-    /** The straddle. 28 px of a 40 px band, leaving 12 px of navy beneath. */
-    progressCard: {
-      marginTop: -spacing.xxl,
+    mainCard: {
       marginBottom: spacing.lg,
       gap: spacing.md,
       borderRadius: radius.xl,
@@ -325,6 +323,9 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
     },
 
     muted: { fontSize: fontSize.sm, color: c.textMuted, flexShrink: 1 },
+    todayText: { ...NUMERIC, fontSize: fontSize.lg, color: c.text, fontWeight: fontWeight.bold },
+    metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+    metric: { flexBasis: 68, flexGrow: 1, gap: spacing.xs },
 
     activityHeader: {
       flexDirection: 'row',

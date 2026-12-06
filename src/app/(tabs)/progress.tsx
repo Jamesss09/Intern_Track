@@ -8,6 +8,7 @@ import { Button } from '@/components/FormField';
 import { EmptyState } from '@/components/EmptyState';
 import { ListRow } from '@/components/ListRow';
 import { LoadingSkeleton } from '@/components/LoadingSkeleton';
+import { ActivityCalendar } from '@/components/ActivityCalendar';
 import { ProgressBar } from '@/components/ProgressBar';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { StatCard } from '@/components/StatCard';
@@ -181,22 +182,9 @@ export default function ProgressScreen() {
           />
         </View>
 
-        {/*
-          The mockup's donut ring and Week 1–8 stacked bars, in the slot they
-          belong in. Not built, on purpose: a chart needs `react-native-svg`,
-          which is native code and does not ship in Expo Go — adding it would
-          break the one constraint this redesign has to hold. The card is kept
-          as a visible placeholder so the omission reads as deliberate rather
-          than unfinished, and so the chart has somewhere obvious to land.
-        */}
         <View style={[styles.card, elevation.sm]}>
-          <View style={styles.cardHeader}>
-            <Text style={styles.cardTitle}>Weekly breakdown</Text>
-          </View>
-          <Text style={styles.placeholder}>
-            A per-week chart of completed versus remaining hours. It needs a native charting
-            module, so it is held back until the app can ship a development build.
-          </Text>
+          <Text style={styles.cardTitle}>Activity calendar</Text>
+          <ActivityCalendar days={daily} placementStart={internship.start_date} />
         </View>
 
         <View style={[styles.card, styles.goalCard, elevation.sm]}>
@@ -325,12 +313,6 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
     },
 
     grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
-
-    placeholder: {
-      fontSize: fontSize.sm,
-      color: c.textMuted,
-      lineHeight: scaledLine(fontSize.sm, 1.45),
-    },
 
     goalCard: { paddingVertical: spacing.xs },
 

@@ -174,7 +174,7 @@ export default function RecordsScreen() {
             }
           />
           <Link href="/print-records" asChild>
-            <Button label="Print / Save OJT" onPress={() => {}} variant="ghost" fullWidth />
+            <Button label="Print / Save OJT" onPress={() => {}} fullWidth />
           </Link>
         </View>
       </View>
@@ -210,20 +210,7 @@ export default function RecordsScreen() {
           </View>
         )}
         renderSectionHeader={({ section: { monthIso } }) => (
-          <View style={styles.monthHeader}>
-            <Text style={styles.monthTitle} accessibilityRole="header">{monthLabel(monthIso)}</Text>
-            <Link
-              href={{ pathname: '/print-records', params: { placementId: String(internship.id), month: monthIso } }}
-              asChild
-            >
-              <Button
-                label="Print / Save OJT"
-                onPress={() => {}}
-                variant="ghost"
-                accessibilityHint={`Includes all records for ${monthLabel(monthIso)}`}
-              />
-            </Link>
-          </View>
+          <Text style={styles.monthTitle} accessibilityRole="header">{monthLabel(monthIso)}</Text>
         )}
         ListHeaderComponent={
           <View style={styles.listHeader}>
@@ -238,12 +225,19 @@ export default function RecordsScreen() {
               <Button
                 label="Log a Day"
                 onPress={() => {}}
+                variant="secondary"
                 fullWidth
                 accessibilityHint="Opens a form to record a day's hours"
               />
             </Link>
-            <Link href="/print-records" asChild>
-              <Button label="Print / Save OJT" onPress={() => {}} variant="ghost" fullWidth />
+            <Link href={{
+              pathname: '/print-records',
+              params: {
+                placementId: String(internship.id),
+                month: sections.length === 1 ? sections[0].monthIso : undefined,
+              },
+            }} asChild>
+              <Button label="Print / Save OJT" onPress={() => {}} fullWidth accessibilityHint="Choose a month and export your OJT form" />
             </Link>
           </View>
         }
@@ -347,14 +341,7 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       color: c.textMuted,
     },
     record: { marginBottom: spacing.md },
-    monthHeader: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      columnGap: spacing.sm,
-    },
-    monthTitle: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: c.text },
+    monthTitle: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: c.text, marginBottom: spacing.sm },
 
     filteredEmpty: { gap: spacing.md, alignItems: 'flex-start', paddingVertical: spacing.lg },
     filteredEmptyTitle: {
