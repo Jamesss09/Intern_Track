@@ -320,15 +320,16 @@ const pushAvatar = async (item: SyncQueueItem, user: User) => {
  * If the row vanished between the two calls, `null` lets the caller fall through
  * to the usual conflict comparison.
  */
-const adoptExistingTimeRecord = async (
-  row: TimeRecord,
-  internshipRemoteId: string,
+const adoptExistingVersionedRow = async (
+  table: 'internships' | 'time_records',
+  remoteId: string,
   authUserId: string,
+  changes: Record<string, unknown>,
 ): Promise<PushResult | null> => {
   const existing = await supabase
-    .from('time_records')
+    .from(table)
     .select('version')
-    .eq('id', row.remote_id)
+    .eq('id', remoteId)
     .eq('user_id', authUserId)
     .maybeSingle();
   if (existing.error) throw existing.error;
@@ -336,13 +337,10 @@ const adoptExistingTimeRecord = async (
   const version = Number((existing.data as { version?: number } | null)?.version);
   if (!existing.data || !Number.isFinite(version)) return null;
 
-  const { id: _id, user_id: _userId, internship_id: _internshipId, ...changes } =
-    timeRecordPayload(row, internshipRemoteId, authUserId);
-
   const updated = await supabase
-    .from('time_records')
+    .from(table)
     .update(changes)
-    .eq('id', row.remote_id)
+    .eq('id', remoteId)
     .eq('user_id', authUserId)
     .eq('version', version)
     .select('version, updated_at')
@@ -379,8 +377,18 @@ const pushVersionedItem = async (
         .insert(payload)
         .select('version, updated_at')
         .single();
-      if (response.error) throw response.error;
-      result = response.data as PushResult;
+      if (response.error) {
+        if (!isDuplicateKeyError(response.error)) throw response.error;
+        const { id: _id, user_id: _userId, ...changes } = payload;
+        result = await adoptExistingVersionedRow(
+          'internships',
+          row.remote_id,
+          authUserId,
+          changes,
+        );
+      } else {
+        result = response.data as PushResult;
+      }
     } else {
       const { id: _id, user_id: _userId, ...changes } = payload;
       const response = await supabase
@@ -408,7 +416,14 @@ const pushVersionedItem = async (
         .single();
       if (response.error) {
         if (!isDuplicateKeyError(response.error)) throw response.error;
-        result = await adoptExistingTimeRecord(row, internship.remote_id, authUserId);
+        const { id: _id, user_id: _userId, internship_id: _internshipId, ...changes } =
+          payload;
+        result = await adoptExistingVersionedRow(
+          'time_records',
+          row.remote_id,
+          authUserId,
+          changes,
+        );
       } else {
         result = response.data as PushResult;
       }
@@ -883,6 +898,25 @@ export const syncNow = (userId: number): Promise<void> => {
     });
   }
   return running;
+};
+
+/**
+ * Runs one pass for a headless background task.
+ *
+ * The React app normally owns `activeUserId`. In a background launch no
+ * provider has mounted, so this claims the slot, runs, and releases it. When
+ * the foreground already owns the same profile, it simply joins that pass.
+ * A different profile is ignored rather than hijacking the screen's sync.
+ */
+export const syncInBackground = async (userId: number): Promise<void> => {
+  if (activeUserId !== null && activeUserId !== userId) return;
+  const ownsActiveUser = activeUserId === null;
+  if (ownsActiveUser) setActiveSyncUser(userId);
+  try {
+    await syncNow(userId);
+  } finally {
+    if (ownsActiveUser) setActiveSyncUser(null);
+  }
 };
 
 export type RecordBackupState = 'synced' | 'conflict' | 'pending';

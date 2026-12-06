@@ -2,7 +2,7 @@
   "expo": {
     "name": "InternTrack",
     "slug": "interntrack",
-    "version": "2.0.0",
+    "version": "2.1.0",
     "scheme": "interntrack",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -66,7 +66,9 @@
           "cameraPermission": "InternTrack uses the camera only when you choose to take a new profile picture.",
           "microphonePermission": false
         }
-      ]
+      ],
+      "expo-background-task",
+      "expo-sharing"
     ],
     "extra": {
       "router": {},

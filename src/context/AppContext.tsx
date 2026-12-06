@@ -29,6 +29,10 @@ import * as avatarService from '@/services/avatarService';
 import * as internshipService from '@/services/internshipService';
 import * as timeRecordService from '@/services/timeRecordService';
 import * as syncService from '@/services/syncService';
+import {
+  registerBackgroundSync,
+  unregisterBackgroundSync,
+} from '@/services/backgroundSync';
 import { supabase } from '@/lib/supabase';
 
 export type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
@@ -296,6 +300,16 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
       clearInterval(retryInterval);
       syncService.setActiveSyncUser(null);
     };
+  }, [stateUserId]);
+
+  // Background wakes are only useful while a profile is signed in. Signing out
+  // removes the registration so a stale task cannot keep waking the device.
+  useEffect(() => {
+    if (stateUserId) {
+      void registerBackgroundSync();
+    } else {
+      void unregisterBackgroundSync();
+    }
   }, [stateUserId]);
 
   useEffect(() => {

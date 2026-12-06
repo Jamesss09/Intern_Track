@@ -3,7 +3,7 @@ import { getDatabase, withDatabaseTransaction } from '@/database/database';
 import * as queries from '@/database/queries';
 import { supabase } from '@/lib/supabase';
 import { createTestDatabase } from '@/test/sqliteTestDatabase';
-import { getSyncSnapshot, setActiveSyncUser, syncNow, waitForTimeRecordBackup } from './syncService';
+import { getSyncSnapshot, setActiveSyncUser, syncInBackground, syncNow, waitForTimeRecordBackup } from './syncService';
 
 jest.mock('expo-network', () => ({ getNetworkStateAsync: jest.fn() }));
 jest.mock('@/database/database', () => ({
@@ -33,6 +33,7 @@ let insertedPayloads: unknown[];
 let updatedPayloads: unknown[];
 let updateResult: { version: number; updated_at: string } | null;
 let remoteRecord: Record<string, unknown> | null;
+let remoteInternship: Record<string, unknown> | null;
 let pullRows: Record<string, unknown[]>;
 let insertError: { code: string; message: string } | null;
 
@@ -60,6 +61,7 @@ const builderFor = (table: string) => {
   builder.maybeSingle = jest.fn(async () => {
     if (mode === 'update') return { data: updateResult, error: null };
     if (table === 'time_records') return { data: remoteRecord, error: null };
+    if (table === 'internships') return { data: remoteInternship, error: null };
     return { data: null, error: null };
   });
   builder.then = (onFulfilled: unknown, onRejected: unknown) =>
@@ -126,6 +128,7 @@ beforeEach(() => {
   updatedPayloads = [];
   updateResult = { version: 3, updated_at: SERVER_TIME };
   remoteRecord = null;
+  remoteInternship = null;
   pullRows = {};
   insertError = null;
   jest.mocked(getDatabase).mockResolvedValue(testDb.db);
@@ -364,5 +367,62 @@ describe('versioned cloud synchronization', () => {
       cloud_version: 3,
       sync_status: 'synced',
     });
+  });
+
+  it('adopts a placement whose first upload landed but whose response was lost', async () => {
+    seedAccount(0);
+    testDb.native
+      .prepare("UPDATE time_records SET sync_status = 'synced' WHERE id = 1")
+      .run();
+    testDb.native
+      .prepare(
+        `UPDATE internships
+            SET cloud_version = 0, server_updated_at = NULL,
+                sync_status = 'pending'
+          WHERE id = 1`,
+      )
+      .run();
+    insertError = {
+      code: '23505',
+      message: 'duplicate key value violates unique constraint "internships_pkey"',
+    };
+    remoteInternship = { version: 4 };
+    updateResult = { version: 5, updated_at: SERVER_TIME };
+    await queries.enqueueSyncMutation(testDb.db, {
+      userId: 1,
+      entityType: 'internship',
+      entityLocalId: 1,
+      entityRemoteId: INTERNSHIP_REMOTE_ID,
+      expectedVersion: 0,
+    });
+    setActiveSyncUser(1);
+
+    await syncNow(1);
+
+    await expect(queries.countPendingSyncMutations(testDb.db, 1)).resolves.toBe(0);
+    await expect(queries.getInternshipByIdForSync(testDb.db, 1)).resolves.toMatchObject({
+      cloud_version: 5,
+      sync_status: 'synced',
+    });
+  });
+
+  it('runs a background pass without a mounted app and releases the slot', async () => {
+    seedAccount(0);
+    await queries.enqueueSyncMutation(testDb.db, {
+      userId: 1,
+      entityType: 'time_record',
+      entityLocalId: 1,
+      entityRemoteId: RECORD_REMOTE_ID,
+      expectedVersion: 0,
+    });
+
+    await syncInBackground(1);
+
+    await expect(queries.countPendingSyncMutations(testDb.db, 1)).resolves.toBe(0);
+    await expect(queries.getTimeRecordByIdForSync(testDb.db, 1)).resolves.toMatchObject({
+      cloud_version: 1,
+      sync_status: 'synced',
+    });
+    expect(getSyncSnapshot()).toMatchObject({ status: 'offline', pending: 0 });
   });
 });

@@ -4,6 +4,8 @@
 import '@/dev/ignoreUpstreamWarnings';
 // Initializes the one Supabase client and its persistent native auth storage.
 import '@/lib/supabase';
+// Defines the headless task in the global scope before any screen mounts.
+import '@/services/backgroundSync';
 
 import { useEffect, useMemo, useState } from 'react';
 import { Platform, View } from 'react-native';

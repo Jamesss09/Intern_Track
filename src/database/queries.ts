@@ -308,6 +308,47 @@ export const insertInternship = async (
   return result.lastInsertRowId;
 };
 
+/**
+ * Inserts a placement read from a backup file.
+ *
+ * The UUID is preserved so a later cloud pull recognizes the same row instead
+ * of creating a second copy. `cloud_version = 0` marks it as never acknowledged
+ * on this device; the outbox uploads it, and a `23505` means the cloud already
+ * has it.
+ */
+export interface BackupInternshipInput {
+  remote_id: string;
+  company_name: string;
+  position: string;
+  required_hours: number;
+  start_date: string;
+  end_date: string | null;
+  is_active: boolean;
+}
+
+export const insertBackupInternship = async (
+  db: SQLiteDatabase,
+  userId: number,
+  row: BackupInternshipInput,
+): Promise<number> => {
+  const result = await db.runAsync(
+    `INSERT INTO internships (
+       user_id, company_name, position, required_hours, start_date, end_date,
+       is_active, remote_id, cloud_version, local_updated_at, sync_status
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0,
+               strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'pending')`,
+    userId,
+    row.company_name,
+    row.position,
+    row.required_hours,
+    row.start_date,
+    row.end_date,
+    row.is_active ? 1 : 0,
+    row.remote_id,
+  );
+  return result.lastInsertRowId;
+};
+
 export const getActiveInternship = (db: SQLiteDatabase, userId: number) =>
   db.getFirstAsync<Internship>(
     `SELECT * FROM internships
@@ -413,6 +454,59 @@ export const insertTimeRecord = async (
     r.total_minutes,
     r.total_hours,
     r.notes ?? null,
+  );
+  return result.lastInsertRowId;
+};
+
+/**
+ * Inserts a worked day read from a backup file, keeping its cloud UUID and
+ * original creation time so duplicate collapsing still prefers the true older
+ * copy after a restore.
+ */
+export interface BackupTimeRecordInput {
+  remote_id: string;
+  date: string;
+  time_in: string;
+  time_out: string;
+  am_time_in: string | null;
+  am_time_out: string | null;
+  pm_time_in: string | null;
+  pm_time_out: string | null;
+  break_minutes: number;
+  total_minutes: number;
+  total_hours: number;
+  notes: string | null;
+  created_at: string | null;
+}
+
+export const insertBackupTimeRecord = async (
+  db: SQLiteDatabase,
+  internshipId: number,
+  row: BackupTimeRecordInput,
+): Promise<number> => {
+  const result = await db.runAsync(
+    `INSERT INTO time_records (
+       internship_id, date, time_in, time_out, am_time_in, am_time_out,
+       pm_time_in, pm_time_out, break_minutes, total_minutes, total_hours,
+       notes, remote_id, cloud_version, local_updated_at, sync_status, created_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0,
+               strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'pending',
+               COALESCE(?,
+                 strftime('%Y-%m-%dT%H:%M:%fZ', 'now')))`,
+    internshipId,
+    row.date,
+    row.time_in,
+    row.time_out,
+    row.am_time_in,
+    row.am_time_out,
+    row.pm_time_in,
+    row.pm_time_out,
+    row.break_minutes,
+    row.total_minutes,
+    row.total_hours,
+    row.notes,
+    row.remote_id,
+    row.created_at,
   );
   return result.lastInsertRowId;
 };

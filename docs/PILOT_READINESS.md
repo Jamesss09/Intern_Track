@@ -73,8 +73,10 @@ npx eas-cli@latest build --platform ios --profile preview
 Install a new preview **over** the existing app. An in-place Android update keeps
 the SQLite cache; uninstalling clears it. A day labelled **Not backed up** exists
 only on that phone, so never uninstall while Settings → Cloud backup shows a
-pending change or an error. Confirm the backup is complete before removing the
-app or moving to another device.
+pending change or an error. Settings → Backup file can also save the visible
+profile, placements, and days as a JSON file outside the app; restoring that file
+adds anything missing but never deletes or overwrites a newer entry. Confirm the
+cloud backup is complete before removing the app or moving to another device.
 
 ## 3. Real-device acceptance matrix
 
@@ -107,6 +109,11 @@ device. Include a low-memory Android device if possible.
 - [ ] Force-close while offline; confirm all local changes remain.
 - [ ] Reconnect; confirm pending count reaches zero and a second device receives
   the changes.
+- [ ] Leave the app closed and charged; confirm a background pass eventually
+  uploads a pending day when the device allows background work.
+- [ ] Save a backup file, restore it, and confirm existing days are skipped and
+  missing days appear once.
+- [ ] Restore the same backup again and confirm the day count does not change.
 - [ ] Make conflicting edits on two devices; confirm neither is overwritten and
   both “Keep this device” and “Use cloud version” work.
 - [ ] Delete a placement with records offline; confirm tombstones remove it from
@@ -151,6 +158,27 @@ device. Include a low-memory Android device if possible.
   reviewed.
 
 ## 5. Pilot release notes
+
+### Preview build 11 — 6 December 2026
+
+- App version `2.1.0`; native `versionCode` is assigned by EAS remote
+  versioning. Package remains `com.interntrack.app`.
+- Includes the build 10 recovery fixes: cloud days are pulled even when an
+  avatar download fails, a failed upload no longer skips the pull, the native
+  `Blob` crash is gone, migration v9 removes the local start-time constraint,
+  exact duplicate days are collapsed, and a `23505` lost-response retry becomes
+  an acknowledged save instead of a permanent error.
+- Adds periodic background synchronization through `expo-background-task`
+  (Android WorkManager, about every 15 minutes when the OS allows it). Android
+  force-stop cancels scheduled work; foreground retry and **Sync now** remain.
+- Adds **Settings → Backup file**: a JSON copy of the visible profile,
+  placements, and days, saved through Android's folder picker or the iOS share
+  sheet. Restoring is additive and idempotent; it never deletes or overwrites a
+  newer day.
+- Settings distinguishes days that are not backed up from other pending
+  changes, and explains that automatic sync is the primary path.
+- Checks at build time: TypeScript, Expo lint, all Jest tests, and Expo Doctor
+  (20/20).
 
 ### Preview build 7 — 6 December 2026
 
