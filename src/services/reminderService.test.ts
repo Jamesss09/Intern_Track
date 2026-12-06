@@ -4,16 +4,22 @@ import { AndroidImportance } from 'expo-notifications';
 import * as Notifications from 'expo-notifications';
 import {
   cancelDailyReminder,
+  clearPendingReminder,
   DAILY_REMINDER_ID,
   getDailyReminderTime,
   getReminderPermission,
+  readPendingReminder,
   requestReminderPermission,
   scheduleDailyReminder,
+  savePendingReminder,
   sendTestReminder,
   TEST_REMINDER_ID,
 } from './reminderService';
 
 jest.mock('react-native', () => ({ Platform: { OS: 'android', Version: 35 } }));
+jest.mock('@react-native-async-storage/async-storage', () =>
+  jest.requireActual('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
 jest.mock('expo', () => ({
   PermissionStatus: { UNDETERMINED: 'undetermined', GRANTED: 'granted' },
 }));
@@ -92,6 +98,14 @@ it('can enable a reminder even when Android cannot list the existing schedule', 
   await expect(requestReminderPermission()).resolves.toBe(true);
   await scheduleDailyReminder('18:00');
   expect(schedule).toHaveBeenCalledWith(expect.objectContaining({ identifier: DAILY_REMINDER_ID }));
+});
+
+it('keeps an explicit enable request available after the user leaves to grant permission', async () => {
+  await expect(readPendingReminder()).resolves.toBeNull();
+  await savePendingReminder('19:25');
+  await expect(readPendingReminder()).resolves.toBe('19:25');
+  await clearPendingReminder();
+  await expect(readPendingReminder()).resolves.toBeNull();
 });
 
 it.each([24, 26, 30])('does not request runtime notification permission on Android API %s', async (version) => {

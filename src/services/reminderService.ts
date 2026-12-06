@@ -1,4 +1,5 @@
 import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AndroidImportance, IosAuthorizationStatus } from 'expo-notifications';
 import * as Notifications from 'expo-notifications';
 
@@ -6,6 +7,14 @@ export const DAILY_REMINDER_ID = 'daily-ojt-reminder';
 export const TEST_REMINDER_ID = 'test-ojt-reminder';
 const CHANNEL_ID = 'ojt-reminders';
 const REMINDER_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+const PENDING_REMINDER = '@interntrack/reminder-pending';
+
+export const readPendingReminder = async () => {
+  const time = await AsyncStorage.getItem(PENDING_REMINDER);
+  return time && REMINDER_TIME.test(time) ? time : null;
+};
+export const savePendingReminder = (time: string) => AsyncStorage.setItem(PENDING_REMINDER, time);
+export const clearPendingReminder = () => AsyncStorage.removeItem(PENDING_REMINDER);
 
 const usesAndroidChannels = () => Platform.OS === 'android' && Number(Platform.Version) >= 26;
 

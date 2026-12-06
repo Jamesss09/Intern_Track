@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { AppState, Linking, StyleSheet, Switch, Text, View } from 'react-native';
+import { AppState, Linking, Platform, StyleSheet, Switch, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
+import { applicationId } from 'expo-application';
 import { Button } from '@/components/FormField';
 import { TimePickerField } from '@/components/TimePickerField';
 import { useTheme } from '@/hooks/useTheme';
@@ -16,11 +17,19 @@ export function ReminderSettings() {
   const [allowed, setAllowed] = useState<boolean | null>(null);
   const [nextReminder, setNextReminder] = useState<Date | null>(null);
   const [preferredTime, setPreferredTime] = useState(DEFAULT_TIME);
-  const [triedToEnable, setTriedToEnable] = useState(false);
+  const [pendingTime, setPendingTime] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const working = useRef(false);
+
+  const enableReminder = useCallback(async (time: string) => {
+    await reminders.scheduleDailyReminder(time);
+    setScheduledTime(time);
+    await reminders.clearPendingReminder();
+    setPendingTime(null);
+    setNextReminder(await reminders.getNextReminderDate(time).catch(() => null));
+  }, []);
 
   const update = useCallback(async (operation: () => Promise<void>, errorMessage: string) => {
     if (working.current) return;
@@ -39,10 +48,12 @@ export function ReminderSettings() {
   }, []);
 
   const refresh = useCallback(() => update(async () => {
-    const [schedule, permission] = await Promise.allSettled([
+    const [schedule, permission, pending] = await Promise.allSettled([
       reminders.getDailyReminderTime(),
       reminders.getReminderPermission(),
+      reminders.readPendingReminder(),
     ]);
+    if (pending.status === 'fulfilled') setPendingTime(pending.value);
     if (schedule.status === 'fulfilled') {
       setScheduledTime(schedule.value);
       setNextReminder(schedule.value ? await reminders.getNextReminderDate(schedule.value).catch(() => null) : null);
@@ -51,13 +62,17 @@ export function ReminderSettings() {
     }
     if (permission.status === 'fulfilled') {
       setAllowed(permission.value);
+      if (permission.value && pending.status === 'fulfilled' && pending.value) {
+        await enableReminder(pending.value);
+        setError(null);
+      }
     } else {
       setAllowed(null);
       if (schedule.status === 'fulfilled') {
         setError('Could not check notification permissions. Try again or open device settings.');
       }
     }
-  }, 'Could not check reminders. Try again.'), [update]);
+  }, 'Could not check or restore the reminder. Try again.'), [enableReminder, update]);
 
   useFocusEffect(useCallback(() => {
     void refresh();
@@ -67,32 +82,39 @@ export function ReminderSettings() {
     return () => subscription.remove();
   }, [refresh]));
 
-  const time = scheduledTime ?? preferredTime;
-  const blocked = allowed === false && (!!scheduledTime || triedToEnable);
+  const time = pendingTime ?? scheduledTime ?? preferredTime;
+  const blocked = allowed === false && (!!scheduledTime || !!pendingTime);
 
   const toggle = (enabled: boolean) => update(async () => {
     if (!enabled) {
       await reminders.cancelDailyReminder();
+      await reminders.clearPendingReminder();
       setPreferredTime(time);
-      setTriedToEnable(false);
+      setPendingTime(null);
       setScheduledTime(null);
       setNextReminder(null);
       return;
     }
 
-    setTriedToEnable(true);
+    await reminders.savePendingReminder(time);
+    setPendingTime(time);
     const permission = await reminders.requestReminderPermission();
     setAllowed(permission);
     if (!permission) return;
-    await reminders.scheduleDailyReminder(time);
-    setScheduledTime(time);
-    setNextReminder(await reminders.getNextReminderDate(time).catch(() => null));
+    await enableReminder(time);
   }, enabled
     ? 'Could not schedule a reminder on this device. Try turning it on again.'
     : 'Could not turn off the reminder. Try again.');
 
   const changeTime = (nextTime: string | null) => {
     if (!nextTime || nextTime === time) return;
+    if (pendingTime) {
+      void update(async () => {
+        await reminders.savePendingReminder(nextTime);
+        setPendingTime(nextTime);
+      }, 'Could not change the reminder time. Try again.');
+      return;
+    }
     if (!scheduledTime) {
       setPreferredTime(nextTime);
       return;
@@ -102,6 +124,20 @@ export function ReminderSettings() {
       setScheduledTime(nextTime);
       setNextReminder(await reminders.getNextReminderDate(nextTime).catch(() => null));
     }, 'Could not change the reminder time. Try again.');
+  };
+
+  const openNotificationSettings = async () => {
+    if (Platform.OS === 'android' && Number(Platform.Version) >= 26 && applicationId) {
+      try {
+        await Linking.sendIntent('android.settings.APP_NOTIFICATION_SETTINGS', [
+          { key: 'android.provider.extra.APP_PACKAGE', value: applicationId },
+        ]);
+        return;
+      } catch {
+        // Some Android variants only expose the app's general settings.
+      }
+    }
+    await Linking.openSettings();
   };
 
   return (
@@ -114,7 +150,7 @@ export function ReminderSettings() {
         {scheduledTime !== undefined ? (
           <Switch
             accessibilityLabel="Remind me to log my OJT hours"
-            value={scheduledTime !== null}
+            value={!!scheduledTime && allowed !== false}
             disabled={busy}
             onValueChange={(enabled) => void toggle(enabled)}
             trackColor={{ false: colors.border, true: colors.primary }}
@@ -151,14 +187,17 @@ export function ReminderSettings() {
         <>
           {blocked ? (
             <Text style={styles.muted} accessibilityLiveRegion="polite">
-              Notifications are blocked. Allow them in your device settings.
+              Notifications are off in device settings. Allow InternTrack and its OJT reminders, then return here.
             </Text>
           ) : null}
           <Button
-            label="Open device settings"
+            label="Open notification settings"
             variant="secondary"
-            onPress={() => void Linking.openSettings().catch(() => setError('Open your device settings to allow notifications.'))}
+            onPress={() => void openNotificationSettings().catch(() => setError('Open your device settings to allow notifications.'))}
           />
+          {pendingTime || scheduledTime ? (
+            <Button label="Turn off reminder" variant="ghost" disabled={busy} onPress={() => void toggle(false)} />
+          ) : null}
         </>
       ) : null}
       {error ? (
