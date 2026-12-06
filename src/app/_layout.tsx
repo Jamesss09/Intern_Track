@@ -5,7 +5,7 @@ import '@/dev/ignoreUpstreamWarnings';
 // Initializes the one Supabase client and its persistent native auth storage.
 import '@/lib/supabase';
 
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavigationThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -19,6 +19,17 @@ import { ThemeRipple } from '@/components/ThemeRipple';
 import { useTheme } from '@/hooks/useTheme';
 import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { fontSize, fontWeight } from '@/constants/theme';
+
+/**
+ * A cold launch starts with the branded startup screen for at least this long.
+ *
+ * The native splash covers the first frames, then `StartupScreen` takes over.
+ * Session restoration is usually faster than this, which made the old screen
+ * flash for a few hundred milliseconds — too brief to read as a deliberate
+ * launch moment. Warm resumes do not remount the root layout, so they are not
+ * delayed.
+ */
+const MIN_SPLASH_MS = 3000;
 
 /**
  * Root layout. Providers only - no auth logic here.
@@ -47,6 +58,13 @@ export default function RootLayout() {
 function ThemedStack() {
   const { colors: c, mode, hydrated } = useTheme();
   const reduceMotion = useReduceMotion();
+  const [minimumSplashElapsed, setMinimumSplashElapsed] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setMinimumSplashElapsed(true), MIN_SPLASH_MS);
+    return () => clearTimeout(timer);
+  }, []);
+
   const animation = reduceMotion ? 'none' as const : Platform.OS === 'android' ? 'slide_from_right' as const : 'default' as const;
   const navigationTheme = useMemo(() => {
     const base = mode === 'dark' ? DarkTheme : DefaultTheme;
@@ -67,7 +85,7 @@ function ThemedStack() {
     [animation, c],
   );
 
-  if (!hydrated) return <StartupScreen />;
+  if (!hydrated || !minimumSplashElapsed) return <StartupScreen />;
 
   return (
     <NavigationThemeProvider value={navigationTheme}>

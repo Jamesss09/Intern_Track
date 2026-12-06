@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -16,6 +15,8 @@ import { z } from 'zod';
 import { passwordSchema } from '@/utils/passwordSchema';
 import { Button, ControlledField } from '@/components/FormField';
 import { ScreenHeader } from '@/components/ScreenHeader';
+import { SuccessConfirmation } from '@/components/SuccessConfirmation';
+import { useSuccessConfirmation } from '@/hooks/useSuccessConfirmation';
 import { useTheme } from '@/hooks/useTheme';
 import * as authService from '@/services/authService';
 import { contentWidth, fontSize, spacing } from '@/constants/theme';
@@ -34,6 +35,7 @@ const schema = z
 export default function ResetPasswordScreen() {
   const { colors: c } = useTheme();
   const { bottom } = useSafeAreaInsets();
+  const { confirmation, confirmSuccess, dismissConfirmation } = useSuccessConfirmation();
   const styles = useMemo(() => createStyles(c), [c]);
   const url = Linking.useLinkingURL();
   const started = useRef(false);
@@ -62,9 +64,12 @@ export default function ResetPasswordScreen() {
     setError(null);
     try {
       await authService.setRecoveredPassword(password);
-      Alert.alert('Password updated', 'Sign in with your new password.', [
-        { text: 'Continue', onPress: () => router.replace('/(auth)/login') },
-      ]);
+      confirmSuccess({
+        title: 'Password updated',
+        message: 'Sign in with your new password.',
+        icon: 'lock-closed-outline',
+        onDone: () => router.replace('/(auth)/login'),
+      });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not update your password.');
     } finally {
@@ -78,6 +83,7 @@ export default function ResetPasswordScreen() {
         title="Choose New Password"
         onBack={() => router.replace('/(auth)/login')}
       />
+      <SuccessConfirmation confirmation={confirmation} onDone={dismissConfirmation} />
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}

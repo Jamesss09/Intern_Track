@@ -143,7 +143,7 @@ export default function ProfileScreen() {
         block: values.block || null,
       });
       setEditing(false);
-      confirmSuccess({ title: 'Profile updated', message: 'Your profile changes have been saved.' });
+      confirmSuccess({ title: 'Profile updated', message: 'Your profile changes have been saved.', icon: 'person-circle-outline' });
     } catch {
       Alert.alert('Could not save your profile', 'Your changes are still here. Try again.');
     }

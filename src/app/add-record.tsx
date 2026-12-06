@@ -308,7 +308,7 @@ export default function AddRecordScreen() {
       // The day is already committed. A failed dashboard refresh should not
       // tell the student to retry the write and create a duplicate.
       await refreshSummary().catch(() => undefined);
-      confirmSuccess({ title: isEdit ? 'Changes saved' : 'Day logged', onDone: () => router.back() });
+      confirmSuccess({ title: isEdit ? 'Changes saved' : 'Day logged', icon: 'calendar-outline', onDone: () => router.back() });
     } catch (error) {
       /**
        * Ordered by how specific the message is. A `DateRestrictionError` is the

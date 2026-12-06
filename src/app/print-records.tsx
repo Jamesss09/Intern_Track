@@ -382,7 +382,7 @@ function PlacementExport({ user, placement, initialMonth, lastSyncedAt, busy, se
       </BottomSheet>
 
       <SuccessConfirmation
-        confirmation={savedFile ? { title: 'PDF saved', detail: savedFile.name, message: savedFile.location } : null}
+        confirmation={savedFile ? { title: 'PDF saved', icon: 'document-text-outline', detail: savedFile.name, message: savedFile.location } : null}
         onDone={() => setSavedFile(null)}
       />
     </>

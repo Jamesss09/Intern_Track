@@ -48,6 +48,7 @@ export default function RegisterScreen() {
         confirmSuccess({
           title: 'Check your email',
           message: 'Open the confirmation link on this device to finish creating your account.',
+          icon: 'mail-outline',
           onDone: () => router.replace('/(auth)/login'),
         });
       }

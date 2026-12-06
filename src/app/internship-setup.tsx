@@ -116,7 +116,7 @@ export default function InternshipSetupScreen() {
       }
 
       setEditing(false);
-      confirmSuccess({ title: 'OJT details saved', onDone: () => router.back() });
+      confirmSuccess({ title: 'OJT details saved', icon: 'briefcase-outline', onDone: () => router.back() });
     } catch {
       // Already surfaced through `error` in context.
     }

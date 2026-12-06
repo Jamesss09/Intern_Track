@@ -4,7 +4,6 @@ import {
   Image,
   KeyboardAvoidingView,
   Platform,
-  Alert,
   ScrollView,
   StyleSheet,
   Text,
@@ -17,6 +16,8 @@ import { z } from 'zod';
 import { useApp } from '@/hooks/useApp';
 import { useTheme } from '@/hooks/useTheme';
 import { Button, ControlledField } from '@/components/FormField';
+import { SuccessConfirmation } from '@/components/SuccessConfirmation';
+import { useSuccessConfirmation } from '@/hooks/useSuccessConfirmation';
 import { AUTH_ERRORS, TooManyAttemptsError } from '@/services/authService';
 import { contentWidth, fontSize, fontWeight, radius, scaledLine, spacing } from '@/constants/theme';
 import splashIcon from '../../../assets/splash-icon.png';
@@ -31,6 +32,7 @@ type LoginValues = z.infer<typeof schema>;
 export default function LoginScreen() {
   const { login, busy, error, clearError } = useApp();
   const { colors: c } = useTheme();
+  const { confirmation, confirmSuccess, dismissConfirmation } = useSuccessConfirmation();
   const styles = useMemo(() => createStyles(c), [c]);
   const [submitted, setSubmitted] = useState(false);
   const [retryAfter, setRetryAfter] = useState(0);
@@ -60,7 +62,11 @@ export default function LoginScreen() {
     try {
       const result = await login(values.email, values.password);
       if (result === 'confirmation-required') {
-        Alert.alert('Check your email', AUTH_ERRORS.confirmationRequired);
+        confirmSuccess({
+          title: 'Check your email',
+          message: AUTH_ERRORS.confirmationRequired,
+          icon: 'mail-outline',
+        });
       }
     } catch (error) {
       // Already surfaced through `error` in context. The countdown is the one
@@ -80,6 +86,7 @@ export default function LoginScreen() {
       style={styles.flex}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
+      <SuccessConfirmation confirmation={confirmation} onDone={dismissConfirmation} />
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         {/* The mockup's lockup: mark, two-tone wordmark, tagline. The same three
             parts appear on the splash, so the two screens read as one brand
