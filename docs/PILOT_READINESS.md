@@ -161,8 +161,11 @@ device. Include a low-memory Android device if possible.
 
 ### Preview build 11 — 6 December 2026
 
-- App version `2.1.0`; native `versionCode` is assigned by EAS remote
-  versioning. Package remains `com.interntrack.app`.
+- App version `2.1.0`, native `versionCode 11`, source commit `253f7a0`.
+  Package remains `com.interntrack.app`.
+- [Completed EAS build](https://expo.dev/accounts/jeymzzz/projects/interntrack/builds/c573ab21-e685-48c3-ab05-fa680b85fabe)
+  / [Android APK](https://expo.dev/artifacts/eas/p_RSolhQ-XWJb7RZWOHSrbr_NRZAdwy1FOZl-KYpYiY.apk).
+  Install over the previous app; do not uninstall to update.
 - Includes the build 10 recovery fixes: cloud days are pulled even when an
   avatar download fails, a failed upload no longer skips the pull, the native
   `Blob` crash is gone, migration v9 removes the local start-time constraint,
@@ -179,6 +182,13 @@ device. Include a low-memory Android device if possible.
   changes, and explains that automatic sync is the primary path.
 - Checks at build time: TypeScript, Expo lint, all Jest tests, and Expo Doctor
   (20/20).
+- Final Jest run: 21 suites, 393 tests passed. Device acceptance checks above
+  remain unverified; no APK was installed locally.
+- Downloaded APK verified with Android build tools: package
+  `com.interntrack.app`, version `2.1.0` (`11`), `minSdkVersion 24`,
+  `targetSdkVersion 36`, valid APK v2 signature.
+- APK SHA-256:
+  `c01af8ae150cd71788cd5e2a8ac1b547a3ccdf51409950bebe8f8ebb64c84ff3`.
 
 ### Preview build 7 — 6 December 2026
 
