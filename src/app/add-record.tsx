@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -18,6 +17,7 @@ import { useApp } from '@/hooks/useApp';
 import { useTheme } from '@/hooks/useTheme';
 import { SuccessConfirmation } from '@/components/SuccessConfirmation';
 import { useSuccessConfirmation } from '@/hooks/useSuccessConfirmation';
+import { ActivityField } from '@/components/ActivityField';
 import { Button, ControlledField } from '@/components/FormField';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { BottomSheet } from '@/components/BottomSheet';
@@ -215,6 +215,7 @@ export default function AddRecordScreen() {
     control,
     name: ['date', 'break', ...SESSION_KEYS],
   });
+  const activity = useWatch({ control, name: 'notes' }) ?? '';
 
   const sessions: DaySessions = {
     am_in: (times[0] as string | null) ?? null,
@@ -358,7 +359,10 @@ export default function AddRecordScreen() {
   return (
     <KeyboardAvoidingView
       style={styles.flex}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      // Expo apps are edge-to-edge on Android, so the window does not resize
+      // for the keyboard. `padding` on both platforms keeps the focused field
+      // above it; without a behavior the Android keyboard covers the form.
+      behavior="padding"
     >
       {/* A modal has no back button of its own on Android, so without this the
           only way out is the system gesture. */}
@@ -372,6 +376,7 @@ export default function AddRecordScreen() {
       <ScrollView
         contentContainerStyle={[styles.container, { paddingBottom: bottom + spacing.xxxl }]}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
       >
         <View style={[styles.preview, preview === null && styles.previewInvalidBox, elevation.sm]}>
           <View style={styles.previewHeader}>
@@ -425,7 +430,7 @@ export default function AddRecordScreen() {
               accessibilityLabel={`Date, ${formatDateWithWeekday(date)}`}
               accessibilityHint={
                 isEdit
-                  ? 'This day is already recorded. Times and notes can still be corrected.'
+                  ? 'This day is already recorded. Times and activity can still be corrected.'
                   : 'Opens a calendar where only today can be selected'
               }
               accessibilityState={{ disabled: isEdit }}
@@ -528,14 +533,10 @@ export default function AddRecordScreen() {
             hint="In minutes (60) or hours (1h 30). Taken off the day once, not off each session."
           />
 
-          <ControlledField
-            control={control}
-            name="notes"
-            label="Notes (optional)"
-            multiline
-            numberOfLines={3}
-            style={styles.notes}
-            placeholder="What did you work on?"
+          <ActivityField
+            value={activity}
+            onChange={(next) => setValue('notes', next, { shouldDirty: true, shouldValidate: true })}
+            saveLabel={isEdit ? 'Save Changes' : 'Log This Day'}
           />
 
           <Button
@@ -585,7 +586,6 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
      * visually separate blocks rather than a single run of four inputs.
      */
     sessionBlock: { gap: spacing.xs },
-    notes: { minHeight: 88, textAlignVertical: 'top' },
 
     dateField: { gap: spacing.xs },
     dateLabel: {

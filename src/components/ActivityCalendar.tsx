@@ -169,7 +169,7 @@ export function ActivityCalendar({
                       ) : null}
                       {record.notes ? (
                         <View style={styles.notes}>
-                          <Text style={[styles.notesLabel, { color: c.textMuted }]}>Notes</Text>
+                          <Text style={[styles.notesLabel, { color: c.textMuted }]}>Daily activity</Text>
                           <Text style={[styles.notesText, { color: c.text }]}>{record.notes}</Text>
                         </View>
                       ) : null}

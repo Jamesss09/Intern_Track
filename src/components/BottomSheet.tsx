@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { useMemo } from 'react';
 import {
+  KeyboardAvoidingView,
   Modal,
   Pressable,
   ScrollView,
@@ -17,6 +18,12 @@ interface BottomSheetProps {
   visible: boolean;
   onClose: () => void;
   title?: string;
+  /**
+   * Lifts the sheet above the keyboard. Required for any sheet that contains a
+   * text input: Expo apps are edge-to-edge on Android, so the window no longer
+   * resizes and a bottom-anchored sheet would sit behind the keyboard.
+   */
+  keyboardAware?: boolean;
   children: ReactNode;
 }
 
@@ -33,11 +40,49 @@ interface BottomSheetProps {
  * button closes it — `onRequestClose` is mandatory on Android and a modal
  * without it makes the hardware back button exit the app instead.
  */
-export const BottomSheet = ({ visible, onClose, title, children }: BottomSheetProps) => {
+export const BottomSheet = ({
+  visible,
+  onClose,
+  title,
+  keyboardAware = false,
+  children,
+}: BottomSheetProps) => {
   const { colors: c, elevation } = useTheme();
   const reduceMotion = useReduceMotion();
   const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(c), [c]);
+
+  const body = (
+    <>
+      {/* Tapping the scrim dismisses. It sits behind the sheet, so a press
+          that starts on the sheet never reaches it. */}
+      <Pressable
+        style={styles.scrim}
+        onPress={onClose}
+        accessibilityRole="button"
+        accessibilityLabel="Close"
+      />
+
+      <View style={[styles.sheet, elevation.lg, { paddingBottom: insets.bottom + spacing.lg }]}>
+        <View style={styles.grabber} />
+
+        {title ? <Text style={styles.title}>{title}</Text> : null}
+
+        <ScrollView
+          style={styles.body}
+          contentContainerStyle={styles.bodyContent}
+          showsVerticalScrollIndicator={false}
+          // Capped so a long filter list cannot grow past the screen; the
+          // sheet is a picker, not a page.
+          bounces={false}
+          keyboardShouldPersistTaps={keyboardAware ? 'handled' : 'never'}
+          keyboardDismissMode={keyboardAware ? 'on-drag' : 'none'}
+        >
+          {children}
+        </ScrollView>
+      </View>
+    </>
+  );
 
   return (
     <Modal
@@ -47,33 +92,13 @@ export const BottomSheet = ({ visible, onClose, title, children }: BottomSheetPr
       onRequestClose={onClose}
       statusBarTranslucent
     >
-      <View style={styles.backdrop}>
-        {/* Tapping the scrim dismisses. It sits behind the sheet, so a press
-            that starts on the sheet never reaches it. */}
-        <Pressable
-          style={styles.scrim}
-          onPress={onClose}
-          accessibilityRole="button"
-          accessibilityLabel="Close"
-        />
-
-        <View style={[styles.sheet, elevation.lg, { paddingBottom: insets.bottom + spacing.lg }]}>
-          <View style={styles.grabber} />
-
-          {title ? <Text style={styles.title}>{title}</Text> : null}
-
-          <ScrollView
-            style={styles.body}
-            contentContainerStyle={styles.bodyContent}
-            showsVerticalScrollIndicator={false}
-            // Capped so a long filter list cannot grow past the screen; the
-            // sheet is a picker, not a page.
-            bounces={false}
-          >
-            {children}
-          </ScrollView>
-        </View>
-      </View>
+      {keyboardAware ? (
+        <KeyboardAvoidingView style={styles.backdrop} behavior="padding">
+          {body}
+        </KeyboardAvoidingView>
+      ) : (
+        <View style={styles.backdrop}>{body}</View>
+      )}
     </Modal>
   );
 };
