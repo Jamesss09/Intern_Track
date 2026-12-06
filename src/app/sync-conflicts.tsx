@@ -7,7 +7,9 @@ import { ScreenHeader } from '@/components/ScreenHeader';
 import { useApp } from '@/hooks/useApp';
 import { useTheme } from '@/hooks/useTheme';
 import * as syncService from '@/services/syncService';
-import { contentWidth, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
+import { formatDateLong, formatTime12h } from '@/utils/dateFormatter';
+import { formatHours } from '@/utils/progressCalculator';
+import { contentWidth, fontSize, fontWeight, radius, scaledLine, spacing } from '@/constants/theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const labelFor = (entity: SyncConflict['entity_type']) => ({
@@ -17,18 +19,84 @@ const labelFor = (entity: SyncConflict['entity_type']) => ({
   avatar: 'Profile photo',
 })[entity];
 
-const detailFor = (conflict: SyncConflict) => {
+const textOf = (value: unknown) =>
+  value === null || value === undefined || value === '' ? 'None' : String(value);
+
+const dateOf = (value: unknown) => {
+  if (typeof value !== 'string' || !value) return 'None';
   try {
-    const local = JSON.parse(conflict.local_payload) as Record<string, unknown>;
-    if (conflict.entity_type === 'profile') return String(local.full_name || local.username || 'Student profile');
-    if (conflict.entity_type === 'internship') {
-      return String(local.company_name ?? 'Placement details');
-    }
-    if (conflict.entity_type === 'time_record') return String(local.date ?? 'Attendance record');
+    return formatDateLong(value);
   } catch {
-    // The entity label remains enough to let the user choose a version.
+    return value;
   }
-  return labelFor(conflict.entity_type);
+};
+
+const timeOf = (value: unknown) =>
+  typeof value === 'string' && value ? formatTime12h(value) : 'None';
+
+const hoursOf = (minutes: unknown) =>
+  typeof minutes === 'number' && Number.isFinite(minutes)
+    ? `${formatHours(minutes / 60)} hrs`
+    : 'None';
+
+interface ComparisonRow {
+  label: string;
+  value: string;
+}
+
+/**
+ * The two payloads are what the student is choosing between, so the screen must
+ * show them. Rendering the raw JSON would be unreadable on a phone; these are
+ * the same fields the form and the PDF use, in the same units.
+ */
+const comparisonFor = (conflict: SyncConflict, payload: string): ComparisonRow[] => {
+  try {
+    const value = JSON.parse(payload) as Record<string, unknown>;
+    if (conflict.entity_type === 'time_record') {
+      return [
+        { label: 'Date', value: dateOf(value.date) },
+        { label: 'Time in', value: timeOf(value.time_in) },
+        { label: 'Time out', value: timeOf(value.time_out) },
+        {
+          label: 'Break',
+          value:
+            typeof value.break_minutes === 'number'
+              ? `${value.break_minutes} min`
+              : 'None',
+        },
+        { label: 'Hours', value: hoursOf(value.total_minutes) },
+        { label: 'Activity', value: textOf(value.notes) },
+      ];
+    }
+    if (conflict.entity_type === 'internship') {
+      return [
+        { label: 'Company', value: textOf(value.company_name) },
+        { label: 'Position', value: textOf(value.position) },
+        {
+          label: 'Required hours',
+          value:
+            typeof value.required_hours === 'number'
+              ? `${formatHours(value.required_hours)} hrs`
+              : 'None',
+        },
+        { label: 'Start', value: dateOf(value.start_date) },
+        { label: 'End', value: dateOf(value.end_date) },
+      ];
+    }
+    if (conflict.entity_type === 'profile') {
+      return [
+        { label: 'Name', value: textOf(value.full_name) },
+        { label: 'Username', value: textOf(value.username) },
+        { label: 'Student ID', value: textOf(value.student_id) },
+        { label: 'Course', value: textOf(value.course) },
+        { label: 'Year level', value: textOf(value.year_level) },
+        { label: 'Block', value: textOf(value.block) },
+      ];
+    }
+  } catch {
+    // Fall back to the buttons alone; the label still identifies the record.
+  }
+  return [];
 };
 
 export default function SyncConflictsScreen() {
@@ -101,10 +169,25 @@ export default function SyncConflictsScreen() {
           conflicts.map((conflict) => (
             <View key={conflict.id} style={[styles.card, elevation.sm]}>
               <Text style={styles.title}>{labelFor(conflict.entity_type)}</Text>
-              <Text style={styles.muted}>{detailFor(conflict)}</Text>
               <Text style={styles.muted}>
-                This device and your account have different versions.
+                This device and your account have different versions. Choose which one to keep.
               </Text>
+              {[
+                { heading: 'This device', rows: comparisonFor(conflict, conflict.local_payload) },
+                { heading: 'Your account', rows: comparisonFor(conflict, conflict.remote_payload) },
+              ].map((version) =>
+                version.rows.length > 0 ? (
+                  <View key={version.heading} style={styles.compareGroup}>
+                    <Text style={styles.compareHeading}>{version.heading}</Text>
+                    {version.rows.map((row) => (
+                      <View key={row.label} style={styles.compareRow}>
+                        <Text style={styles.compareLabel}>{row.label}</Text>
+                        <Text style={styles.compareValue}>{row.value}</Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null,
+              )}
               <Button
                 label="Keep this device"
                 onPress={() => choose(conflict, 'keep_local')}
@@ -147,4 +230,24 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
     },
     title: { color: c.text, fontSize: fontSize.md, fontWeight: fontWeight.semibold },
     muted: { color: c.textMuted, fontSize: fontSize.sm },
+    compareGroup: {
+      gap: spacing.xs,
+      padding: spacing.md,
+      borderRadius: radius.md,
+      backgroundColor: c.surfaceAlt,
+    },
+    compareHeading: {
+      fontSize: fontSize.xs,
+      fontWeight: fontWeight.semibold,
+      color: c.textMuted,
+      letterSpacing: 0.6,
+      textTransform: 'uppercase',
+    },
+    compareRow: { gap: 1 },
+    compareLabel: { fontSize: fontSize.xs, color: c.textSubtle },
+    compareValue: {
+      fontSize: fontSize.sm,
+      color: c.text,
+      lineHeight: scaledLine(fontSize.sm, 1.4),
+    },
   });
