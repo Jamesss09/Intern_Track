@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -86,11 +85,12 @@ export default function ResetPasswordScreen() {
       <SuccessConfirmation confirmation={confirmation} onDone={dismissConfirmation} />
       <KeyboardAvoidingView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
       >
         <ScrollView
           contentContainerStyle={[styles.body, { paddingBottom: bottom + spacing.xl }]}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
         >
           {!ready && !error ? <Text style={styles.caption}>Verifying your reset link…</Text> : null}
           <ControlledField

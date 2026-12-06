@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -84,11 +83,12 @@ export default function ChangePasswordScreen() {
 
       <KeyboardAvoidingView
         style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior="padding"
       >
         <ScrollView
           contentContainerStyle={[styles.container, { paddingBottom: bottom + spacing.xxxl }]}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
         >
           <View style={[styles.card, elevation.sm]}>
             <Text style={styles.cardTitle}>Set a new password</Text>
