@@ -14,6 +14,7 @@ import { ScreenHeader } from '@/components/ScreenHeader';
 import { StatCard } from '@/components/StatCard';
 import * as timeRecordService from '@/services/timeRecordService';
 import type { DailyTotal } from '@/services/timeRecordService';
+import type { TimeRecord } from '@/types';
 import { formatHours } from '@/utils/progressCalculator';
 import { formatDateWithWeekday, shiftIso, todayIso } from '@/utils/dateFormatter';
 import { contentWidth, fontSize, fontWeight, radius, scaledLine, spacing, NUMERIC } from '@/constants/theme';
@@ -44,18 +45,27 @@ export default function ProgressScreen() {
   const { colors: c, elevation } = useTheme();
   const styles = useMemo(() => createStyles(c), [c]);
 
-  const [loaded, setLoaded] = useState<{ placementId: number; days: DailyTotal[] } | null>(null);
+  const [loaded, setLoaded] = useState<{
+    placementId: number;
+    days: DailyTotal[];
+    records: TimeRecord[];
+  } | null>(null);
   const [failedPlacementId, setFailedPlacementId] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const placementId = internship?.id;
   const daily = loaded && loaded.placementId === placementId ? loaded.days : null;
+  const records = loaded && loaded.placementId === placementId ? loaded.records : null;
 
   const load = useCallback(async () => {
     if (placementId === undefined) return;
     setFailedPlacementId(null);
     try {
-      const [days] = await Promise.all([timeRecordService.getDailyTotals(placementId), refreshSummary()]);
-      setLoaded({ placementId, days });
+      const [days, placementRecords] = await Promise.all([
+        timeRecordService.getDailyTotals(placementId),
+        timeRecordService.listByInternship(placementId),
+        refreshSummary(),
+      ]);
+      setLoaded({ placementId, days, records: placementRecords });
     } catch {
       setFailedPlacementId(placementId);
     }
@@ -95,7 +105,7 @@ export default function ProgressScreen() {
     );
   }
 
-  if (!daily || !summary) {
+  if (!daily || !records || !summary) {
     return (
       <View style={styles.flex}>
         <ScreenHeader title="Progress" subtitle={internship.company_name} />
@@ -184,7 +194,7 @@ export default function ProgressScreen() {
 
         <View style={[styles.card, elevation.sm]}>
           <Text style={styles.cardTitle}>Activity calendar</Text>
-          <ActivityCalendar days={daily} placementStart={internship.start_date} />
+          <ActivityCalendar days={daily} records={records} placementStart={internship.start_date} />
         </View>
 
         <View style={[styles.card, styles.goalCard, elevation.sm]}>

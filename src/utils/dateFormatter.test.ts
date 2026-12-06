@@ -9,6 +9,7 @@
 import {
   HOUR_LABELS,
   MINUTE_LABELS,
+  buildMonthWeeks,
   daysInMonthIso,
   endOfMonthIso,
   formatDateLong,
@@ -90,6 +91,42 @@ describe('daysInMonthIso', () => {
   it('accepts a 2000 leap year, which the naive rule also gets wrong', () => {
     // Divisible by 400, so a leap year.
     expect(daysInMonthIso('2000-02-01')).toBe(29);
+  });
+});
+
+describe('buildMonthWeeks', () => {
+  it('always returns six complete weeks', () => {
+    for (let month = 1; month <= 12; month += 1) {
+      const weeks = buildMonthWeeks(`2026-${String(month).padStart(2, '0')}-01`);
+      expect(weeks).toHaveLength(6);
+      expect(weeks.every((week) => week.length === 7)).toBe(true);
+      expect(weeks.flat()).toHaveLength(42);
+    }
+  });
+
+  it('keeps the final days that the old truncated grid dropped', () => {
+    // November 2026 starts on Sunday and has 30 days; the old row count
+    // rendered only five weeks and hid the 30th.
+    const november = buildMonthWeeks('2026-11-01').flat();
+    expect(november).toContain('2026-11-29');
+    expect(november).toContain('2026-11-30');
+
+    // December 2026 starts on Tuesday and has 31 days; the old grid showed
+    // only through the 27th.
+    const december = buildMonthWeeks('2026-12-01').flat();
+    expect(december).toContain('2026-12-28');
+    expect(december).toContain('2026-12-31');
+  });
+
+  it('puts the first day under the right Monday-first column', () => {
+    // 1 November 2026 is a Sunday, the seventh column.
+    expect(buildMonthWeeks('2026-11-01')[0][6]).toBe('2026-11-01');
+    // 1 December 2026 is a Tuesday, the second column.
+    expect(buildMonthWeeks('2026-12-01')[0][1]).toBe('2026-12-01');
+  });
+
+  it('includes 29 February in a leap year', () => {
+    expect(buildMonthWeeks('2028-02-01').flat()).toContain('2028-02-29');
   });
 });
 

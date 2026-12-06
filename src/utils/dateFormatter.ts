@@ -281,3 +281,28 @@ export const buildMonthCells = (iso: string): (string | null)[] => {
     ...Array.from({ length: total }, (_, i) => `${year}-${month}-${String(i + 1).padStart(2, '0')}`),
   ];
 };
+
+/**
+ * Six complete Monday-first weeks for a month calendar.
+ *
+ * `buildMonthCells` deliberately leaves the final week short. A flex-wrap
+ * picker can do that, but a calendar card cannot: the Activity calendar used
+ * `cells.length / 7` to count rows, which truncates the fraction and silently
+ * dropped the whole last week. November 2026 lost the 30th, December 2026 lost
+ * the 28th–31st, and the card changed height from month to month.
+ *
+ * Padding to 42 cells gives every month the same six-row shape, so the card
+ * does not jump when the month changes and no date can be clipped. Callers
+ * render the `null`s as transparent cells.
+ */
+export const buildMonthWeeks = (iso: string): (string | null)[][] => {
+  const cells = buildMonthCells(iso);
+  const padded = [
+    ...cells,
+    ...Array.from({ length: Math.max(0, 42 - cells.length) }, () => null),
+  ];
+
+  return Array.from({ length: 6 }, (_, week) =>
+    padded.slice(week * 7, week * 7 + 7),
+  );
+};
