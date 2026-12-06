@@ -45,7 +45,7 @@ const APP_VERSION = Constants.expoConfig?.version ?? 'Unknown';
  * scroll of unrelated cards.
  */
 export default function SettingsScreen() {
-  const { internship, deleteAccount, sync } = useApp();
+  const { internship, deleteAccount, sync, syncNow } = useApp();
   const { colors: c, elevation, mode, preference, setPreference } = useTheme();
   const styles = useMemo(() => createStyles(c), [c]);
 
@@ -61,6 +61,19 @@ export default function SettingsScreen() {
   };
 
   const isDark = mode === 'dark';
+
+  /**
+   * `lastSyncedAt` is a timestamp, not an ISO date. `formatShortDate` parses
+   * `YYYY-MM-DD` by splitting on `-`, so a full timestamp would produce an
+   * invalid day. `Intl` handles the instant directly.
+   */
+  const lastBackup = sync.lastSyncedAt
+    ? `${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(
+        new Date(sync.lastSyncedAt),
+      )}, ${new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(
+        new Date(sync.lastSyncedAt),
+      )}`
+    : 'Not yet';
 
   return (
     <View style={styles.flex}>
@@ -157,17 +170,43 @@ export default function SettingsScreen() {
         </View>
 
         <View style={[styles.card, elevation.sm]}>
-          <Text style={styles.cardTitle}>Account</Text>
+          <Text style={styles.cardTitle}>Cloud backup</Text>
+          <View style={styles.backupRow}>
+            <Text style={styles.backupLabel}>Last backup</Text>
+            <Text style={styles.backupValue}>{lastBackup}</Text>
+          </View>
+          <View style={styles.backupRow}>
+            <Text style={styles.backupLabel}>Waiting to back up</Text>
+            <Text style={styles.backupValue}>
+              {sync.pending === 0
+                ? 'Nothing'
+                : `${sync.pending} ${sync.pending === 1 ? 'change' : 'changes'}`}
+            </Text>
+          </View>
+          {sync.error ? (
+            <View style={styles.errorBox}>
+              <Text style={styles.errorLabel}>Last error</Text>
+              <Text style={styles.errorText}>{sync.error}</Text>
+            </View>
+          ) : null}
           {sync.sessionExpired ? (
             <Text style={styles.muted}>
-              Your changes are saved on this device. Sign out from Profile, then sign in again
-              to sync them.
-            </Text>
-          ) : sync.status === 'error' && sync.pending > 0 ? (
-            <Text style={styles.muted}>
-              Your changes are saved on this device. InternTrack will try again automatically.
+              Your session expired. Sign out from Profile, then sign in again to back up your
+              changes.
             </Text>
           ) : null}
+          <Button
+            label={sync.status === 'syncing' ? 'Backing up...' : 'Sync now'}
+            onPress={() => void syncNow()}
+            variant="secondary"
+            loading={sync.status === 'syncing'}
+            disabled={sync.status === 'syncing' || sync.sessionExpired}
+            fullWidth
+          />
+        </View>
+
+        <View style={[styles.card, elevation.sm]}>
+          <Text style={styles.cardTitle}>Account</Text>
           {sync.conflicts > 0 ? (
             <>
               <Text style={styles.muted}>
@@ -259,5 +298,36 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       fontSize: fontSize.sm,
       fontWeight: fontWeight.medium,
       color: c.primary,
+    },
+
+    backupRow: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      justifyContent: 'space-between',
+      gap: spacing.md,
+    },
+    backupLabel: { flex: 1, fontSize: fontSize.sm, color: c.textMuted },
+    backupValue: {
+      fontSize: fontSize.sm,
+      fontWeight: fontWeight.medium,
+      color: c.text,
+      flexShrink: 1,
+      textAlign: 'right',
+    },
+    errorBox: {
+      padding: spacing.md,
+      gap: spacing.xs,
+      borderRadius: radius.md,
+      backgroundColor: c.dangerSoft,
+    },
+    errorLabel: {
+      fontSize: fontSize.xs,
+      fontWeight: fontWeight.semibold,
+      color: c.danger,
+    },
+    errorText: {
+      fontSize: fontSize.sm,
+      color: c.danger,
+      lineHeight: scaledLine(fontSize.sm, 1.45),
     },
   });

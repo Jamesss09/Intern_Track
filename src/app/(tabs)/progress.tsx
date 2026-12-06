@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Link, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -41,7 +41,7 @@ const currentStreak = (days: DailyTotal[]): number => {
 };
 
 export default function ProgressScreen() {
-  const { internship, summary, refreshSummary } = useApp();
+  const { internship, summary, refreshSummary, sync } = useApp();
   const { colors: c, elevation } = useTheme();
   const styles = useMemo(() => createStyles(c), [c]);
 
@@ -76,6 +76,14 @@ export default function ProgressScreen() {
       void load();
     }, [load]),
   );
+
+  /** A pull can restore days while this tab is already focused. */
+  useEffect(() => {
+    if (!sync.lastSyncedAt) return;
+    // Deferred so the focus effect finishes before this triggers a reload.
+    const timer = setTimeout(() => void load(), 0);
+    return () => clearTimeout(timer);
+  }, [sync.lastSyncedAt, load]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);

@@ -278,9 +278,22 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
       if (next === 'active') void syncService.syncNow(userId);
     });
 
+    /**
+     * Foreground and network events alone are not a retry policy: a transient
+     * failure on a stable connection would sit pending until the student
+     * backgrounded the app. This is the bounded retry the upload path relies on.
+     */
+    const retryInterval = setInterval(() => {
+      const current = syncService.getSyncSnapshot();
+      if (!current.sessionExpired && (current.pending > 0 || current.status === 'error')) {
+        void syncService.syncNow(userId);
+      }
+    }, 20_000);
+
     return () => {
       networkSubscription.remove();
       appStateSubscription.remove();
+      clearInterval(retryInterval);
       syncService.setActiveSyncUser(null);
     };
   }, [stateUserId]);

@@ -223,10 +223,13 @@ export default function RecordsScreen() {
             ) : null}
             <Link href="/add-record" asChild>
               <Button
-                label="Log a Day"
+                label={sync.status === 'syncing' && sync.lastSyncedAt === null
+                  ? 'Restoring your days...'
+                  : 'Log a Day'}
                 onPress={() => {}}
                 variant="secondary"
                 fullWidth
+                disabled={sync.status === 'syncing' && sync.lastSyncedAt === null}
                 accessibilityHint="Opens a form to record a day's hours"
               />
             </Link>

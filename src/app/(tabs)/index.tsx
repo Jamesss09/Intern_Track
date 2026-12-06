@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   RefreshControl,
   ScrollView,
@@ -37,7 +37,7 @@ import type { TimeRecord } from '@/types';
 const RECENT_LIMIT = 4;
 
 export default function DashboardScreen() {
-  const { user, internship, summary, refreshSummary } = useApp();
+  const { user, internship, summary, refreshSummary, sync, syncNow } = useApp();
   // `user` is non-null for the whole of this screen: `(tabs)/_layout.tsx`
   // redirects to login for anything that is not authenticated, so every `?? ''`
   // below is a type-narrowing fallback rather than a state this screen renders.
@@ -56,6 +56,8 @@ export default function DashboardScreen() {
   const todayRecord = current?.todayRecord;
   const recent = current?.recent ?? [];
   const loadFailed = failedPlacementId === placementId;
+  const restoring = sync.status === 'syncing' && sync.lastSyncedAt === null;
+  const backingUp = sync.status === 'syncing' && !restoring;
 
   /**
    * `listByInternship` is already `ORDER BY date DESC, time_in DESC`, so the
@@ -91,6 +93,14 @@ export default function DashboardScreen() {
       void load();
     }, [load]),
   );
+
+  /** A pull can change today's row while this tab is already focused. */
+  useEffect(() => {
+    if (!sync.lastSyncedAt) return;
+    // Deferred so the focus effect finishes before this triggers a reload.
+    const timer = setTimeout(() => void load(), 0);
+    return () => clearTimeout(timer);
+  }, [sync.lastSyncedAt, load]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -150,6 +160,31 @@ export default function DashboardScreen() {
         overflows the parent — which is why the inset is padding here.
       */}
       <View style={styles.section}>
+      {internship && (restoring || backingUp || sync.pending > 0 || sync.status === 'error' || sync.sessionExpired) ? (
+        <View style={[styles.syncBanner, elevation.sm]}>
+          <Text style={styles.syncText}>
+            {sync.sessionExpired
+              ? 'Your session expired. Sign in again to back up your changes.'
+              : restoring
+                ? 'Restoring your saved days...'
+                : backingUp
+                  ? 'Backing up your changes...'
+                  : sync.pending > 0
+                    ? `${sync.pending} ${sync.pending === 1 ? 'change is' : 'changes are'} not backed up yet.`
+                    : 'The last backup did not finish.'}
+          </Text>
+          {!restoring && !backingUp ? (
+            <Text
+              style={styles.syncAction}
+              onPress={() => void syncNow()}
+              accessibilityRole="button"
+              accessibilityLabel="Sync now"
+            >
+              Sync now
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
       {!internship ? (
         <View style={styles.body}>
           <EmptyState
@@ -177,9 +212,13 @@ export default function DashboardScreen() {
               <Text style={styles.muted}>{formatDateWithWeekday(todayIso())}</Text>
             </View>
             <Text style={styles.todayText}>{today ? `${formatHours(today.total_hours)} hrs logged` : 'No hours logged yet'}</Text>
-            <Link href={todayRecord ? { pathname: '/add-record', params: { id: String(todayRecord.id) } } : '/add-record'} asChild>
-              <Button label={todayRecord ? 'Edit Today’s Log' : 'Log a Day'} onPress={() => {}} fullWidth />
-            </Link>
+            {restoring ? (
+              <Button label="Restoring your days..." onPress={() => {}} disabled fullWidth />
+            ) : (
+              <Link href={todayRecord ? { pathname: '/add-record', params: { id: String(todayRecord.id) } } : '/add-record'} asChild>
+                <Button label={todayRecord ? 'Edit Today’s Log' : 'Log a Day'} onPress={() => {}} fullWidth />
+              </Link>
+            )}
           </View>
           <View style={[styles.card, styles.mainCard, elevation.sm]}>
             <View style={styles.progressHeader}>
@@ -343,5 +382,28 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       color: c.textMuted,
       lineHeight: scaledLine(fontSize.sm, 1.45),
       paddingVertical: spacing.sm,
+    },
+
+    /**
+     * The backup state belongs at the top of the body, not in a toast: it stays
+     * visible for as long as the condition is true, including after a restart.
+     */
+    syncBanner: {
+      marginTop: spacing.lg,
+      marginBottom: spacing.lg,
+      padding: spacing.md,
+      gap: spacing.xs,
+      borderRadius: radius.md,
+      backgroundColor: c.warningSoft,
+    },
+    syncText: {
+      fontSize: fontSize.sm,
+      color: c.warning,
+      lineHeight: scaledLine(fontSize.sm, 1.45),
+    },
+    syncAction: {
+      fontSize: fontSize.sm,
+      fontWeight: fontWeight.semibold,
+      color: c.warning,
     },
   });
