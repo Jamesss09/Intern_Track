@@ -174,6 +174,42 @@ describe('Supabase registration', () => {
       },
     }));
   });
+
+  it('does not call a server failure an offline device', async () => {
+    jest.mocked(queries.getUserByEmail).mockResolvedValue(null);
+    jest.mocked(supabase.auth.signUp).mockResolvedValue({
+      data: { user: null, session: null },
+      error: new AuthRetryableFetchError('Internal Server Error', 500),
+    } as never);
+
+    await expect(register({
+      username: 'TestHandle', email: 'student@example.com', password: 'Password1',
+    })).rejects.toThrow(AUTH_ERRORS.serverUnavailable);
+  });
+
+  it('still reports a request that never reached the server as offline', async () => {
+    jest.mocked(queries.getUserByEmail).mockResolvedValue(null);
+    jest.mocked(supabase.auth.signUp).mockResolvedValue({
+      data: { user: null, session: null },
+      error: new AuthRetryableFetchError('Network request failed', 0),
+    } as never);
+
+    await expect(register({
+      username: 'TestHandle', email: 'student@example.com', password: 'Password1',
+    })).rejects.toThrow(AUTH_ERRORS.offlineAuth);
+  });
+
+  it('explains that a cloud email already has an account', async () => {
+    jest.mocked(queries.getUserByEmail).mockResolvedValue(null);
+    jest.mocked(supabase.auth.signUp).mockResolvedValue({
+      data: { user: null, session: null },
+      error: new AuthApiError('User already exists', 422, 'user_already_exists'),
+    } as never);
+
+    await expect(register({
+      username: 'TestHandle', email: 'student@example.com', password: 'Password1',
+    })).rejects.toThrow(AUTH_ERRORS.emailTaken);
+  });
 });
 
 describe('legacy account linking', () => {

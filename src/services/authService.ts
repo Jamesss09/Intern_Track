@@ -49,6 +49,8 @@ export const AUTH_ERRORS = {
   currentPasswordWrong: 'That is not your current password.',
   samePassword: 'Your new password must be different from the current one.',
   offlineAuth: 'Connect to the internet to sign in or manage your account.',
+  serverUnavailable:
+    "InternTrack's account service had a problem. Please try again in a few minutes.",
   confirmationRequired:
     'Check your email to continue. If no message arrives, use Forgot password.',
   legacyRegistration:
@@ -73,13 +75,21 @@ export class TooManyAttemptsError extends Error {
 export const normalizeEmail = (email: string): string => email.trim().toLowerCase();
 
 const authError = (error: unknown, fallback: string): Error => {
-  if (isAuthRetryableFetchError(error)) return new Error(AUTH_ERRORS.offlineAuth);
+  if (isAuthRetryableFetchError(error)) {
+    // Auth-js uses status 0 for a request that never reached the server and
+    // 5xx for a reachable server that failed. Reporting both as "offline" sent
+    // people chasing their Wi-Fi while Supabase SMTP was rejecting credentials.
+    return new Error(error.status === 0 ? AUTH_ERRORS.offlineAuth : AUTH_ERRORS.serverUnavailable);
+  }
 
   if (isAuthApiError(error)) {
     switch (error.code) {
       case 'invalid_credentials':
       case 'user_not_found':
         return new Error(AUTH_ERRORS.invalidCredentials);
+      case 'user_already_exists':
+      case 'email_exists':
+        return new Error(AUTH_ERRORS.emailTaken);
       case 'email_not_confirmed':
         return new Error(AUTH_ERRORS.confirmationRequired);
       case 'same_password':
