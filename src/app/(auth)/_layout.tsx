@@ -1,7 +1,9 @@
 import { useMemo } from 'react';
+import { Platform } from 'react-native';
 import { Redirect, Stack } from 'expo-router';
 import { useApp } from '@/hooks/useApp';
 import { useTheme } from '@/hooks/useTheme';
+import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { fontSize, fontWeight } from '@/constants/theme';
 
 /**
@@ -14,16 +16,18 @@ import { fontSize, fontWeight } from '@/constants/theme';
 export default function AuthLayout() {
   const { status } = useApp();
   const { colors: c } = useTheme();
+  const reduceMotion = useReduceMotion();
 
   const screenOptions = useMemo(
     () => ({
+      animation: reduceMotion ? 'none' as const : Platform.OS === 'android' ? 'slide_from_right' as const : 'default' as const,
       headerStyle: { backgroundColor: c.bg },
       headerTitleStyle: { color: c.text, fontWeight: fontWeight.bold, fontSize: fontSize.lg },
       headerTintColor: c.primary,
       headerShadowVisible: false,
       contentStyle: { backgroundColor: c.bg },
     }),
-    [c],
+    [c, reduceMotion],
   );
 
   if (status === 'authenticated') return <Redirect href="/(tabs)" />;

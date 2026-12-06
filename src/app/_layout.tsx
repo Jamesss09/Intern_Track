@@ -7,37 +7,18 @@ import '@/lib/supabase';
 
 import { useMemo } from 'react';
 import { Platform, View } from 'react-native';
-import { Stack } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavigationThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppProvider } from '@/context/AppContext';
 import { ThemeProvider } from '@/context/ThemeContext';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { ReminderNavigation } from '@/components/ReminderNavigation';
-import { ToastProvider } from '@/components/ToastProvider';
+import { StartupScreen } from '@/components/StartupScreen';
+import { ThemeRipple } from '@/components/ThemeRipple';
 import { useTheme } from '@/hooks/useTheme';
+import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { fontSize, fontWeight } from '@/constants/theme';
-
-/**
- * No native splash control, deliberately.
- *
- * This used to call `setOptions({ duration: 600 })` and `preventAutoHideAsync()`,
- * holding the native splash until `index.tsx` released it. Two reasons that was
- * wrong:
- *
- *  1. It showed the launch screen **twice** on every cold start — the native
- *     splash, then the branded screen in `index.tsx`. The branded one is the
- *     design; the native one was a 600 ms delay in front of it.
- *  2. Since SDK 52, Expo Go shows the app icon instead of the splash screen, so
- *     the config in `app.json` does not reach it at all. The hold was buying
- *     nothing in the environment this app actually runs in.
- *     → [[Decisions#D-011 — Verify every Expo API against the installed SDK]]
- *
- * What covers the gap instead is `index.tsx`'s own branded screen, which is pure
- * JS and so renders identically in Expo Go and in a standalone build. The splash
- * configuration was removed from `app.json` for the same reason; if the app ever
- * ships as a real binary, put it back there rather than holding it from JS.
- */
 
 /**
  * Root layout. Providers only - no auth logic here.
@@ -54,11 +35,9 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <ThemeProvider>
         <AppErrorBoundary>
-          <ToastProvider>
-            <AppProvider>
-              <ThemedStack />
-            </AppProvider>
-          </ToastProvider>
+          <AppProvider>
+            <ThemedStack />
+          </AppProvider>
         </AppErrorBoundary>
       </ThemeProvider>
     </SafeAreaProvider>
@@ -67,33 +46,32 @@ export default function RootLayout() {
 
 function ThemedStack() {
   const { colors: c, mode, hydrated } = useTheme();
+  const reduceMotion = useReduceMotion();
+  const animation = reduceMotion ? 'none' as const : Platform.OS === 'android' ? 'slide_from_right' as const : 'default' as const;
+  const navigationTheme = useMemo(() => {
+    const base = mode === 'dark' ? DarkTheme : DefaultTheme;
+    return {
+      ...base,
+      colors: { ...base.colors, background: c.bg, card: c.surface, text: c.text, border: c.border, primary: c.primary },
+    };
+  }, [c, mode]);
   const screenOptions = useMemo(
     () => ({
+      animation,
       headerStyle: { backgroundColor: c.bg },
       headerTintColor: c.primary,
       headerTitleStyle: { color: c.text, fontSize: fontSize.lg, fontWeight: fontWeight.bold },
       headerShadowVisible: false,
       contentStyle: { backgroundColor: c.bg },
     }),
-    [c],
+    [animation, c],
   );
 
-  /*
-   * Nothing renders until the stored preference is read.
-   *
-   * This used to `return null`, and that was safe only because the native splash
-   * was held over it. With the hold gone, `null` would be a blank frame on every
-   * cold start — so it paints the brand background instead, which is the same
-   * colour `index.tsx` uses for the screen that replaces it. The window is a
-   * local AsyncStorage read, and `brandDark` is dark in both modes, so neither a
-   * white flash nor the light-then-dark flash a dark-mode user would otherwise
-   * get.
-   */
-  if (!hydrated) return <View style={{ flex: 1, backgroundColor: c.brandDark }} />;
+  if (!hydrated) return <StartupScreen />;
 
   return (
-    <>
-      {/* Inverted: dark mode needs light glyphs on a dark header. */}
+    <NavigationThemeProvider value={navigationTheme}>
+      <View style={{ flex: 1, backgroundColor: c.bg }}>
       <StatusBar style={mode === 'dark' ? 'light' : 'dark'} />
       <Stack screenOptions={screenOptions}>
         <Stack.Screen name="index" options={{ headerShown: false }} />
@@ -107,11 +85,13 @@ function ThemedStack() {
         <Stack.Screen name="pilot-diagnostics" options={{ headerShown: false }} />
         <Stack.Screen
           name="add-record"
-          options={{ headerShown: false, presentation: 'modal' }}
+          options={{ headerShown: false, presentation: 'modal', animation: reduceMotion ? 'none' : 'slide_from_bottom' }}
         />
         <Stack.Screen name="print-records" options={{ headerShown: false }} />
       </Stack>
       {Platform.OS === 'android' || Platform.OS === 'ios' ? <ReminderNavigation /> : null}
-    </>
+      <ThemeRipple reduceMotion={reduceMotion} />
+      </View>
+    </NavigationThemeProvider>
   );
 }

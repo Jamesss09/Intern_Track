@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/hooks/useTheme';
 import {
   contentWidth,
@@ -31,15 +32,6 @@ interface ScreenHeaderProps {
   variant?: 'band' | 'inset';
 }
 
-/**
- * The dark header band from the mockup, used on every screen except the tabs
- * and Splash.
- *
- * `brandDark` is the one token that inverts between modes, so this component
- * never reaches for `surface` or `bg` — it always names the band explicitly and
- * pairs it with `onBrand`. A header painted in `text` on a dark fill is the
- * mistake this exists to make impossible.
- */
 export const ScreenHeader = ({
   title,
   subtitle,
@@ -48,10 +40,11 @@ export const ScreenHeader = ({
   variant = 'band',
 }: ScreenHeaderProps) => {
   const { colors: c } = useTheme();
+  const { top } = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(c, variant), [c, variant]);
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, variant === 'band' && { paddingTop: top + spacing.sm }]}>
       {/*
         The band stays full-bleed edge to edge, but its *contents* are capped to
         the same `maxContentWidth` column the screen body uses. Without this the
@@ -68,7 +61,7 @@ export const ScreenHeader = ({
             accessibilityLabel="Go back"
             hitSlop={8}
           >
-            <Ionicons name="chevron-back" size={24} color={c.onBrand} />
+            <Ionicons name="chevron-back" size={24} color={c.text} />
           </Pressable>
         ) : null}
 
@@ -125,7 +118,7 @@ export const HeaderAction = ({
       accessibilityLabel={active ? `${label}, filter applied` : label}
       accessibilityHint={active ? 'Opens the filter options' : 'Opens filter options'}
     >
-      <Ionicons name={icon} size={22} color={c.onBrand} />
+      <Ionicons name={icon} size={22} color={c.text} />
 
       {active ? <View style={styles.activeDot} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" /> : null}
     </Pressable>
@@ -159,7 +152,7 @@ export const HeaderButton = ({
       accessibilityLabel={label}
       hitSlop={8}
     >
-      {icon ? <Ionicons name={icon} size={17} color={c.onBrand} /> : null}
+      {icon ? <Ionicons name={icon} size={17} color={c.text} /> : null}
       <Text style={styles.textActionLabel}>{label}</Text>
     </Pressable>
   );
@@ -168,7 +161,9 @@ export const HeaderButton = ({
 const createStyles = (c: ReturnType<typeof useTheme>['colors'], variant: 'band' | 'inset' = 'band') =>
   StyleSheet.create({
     container: {
-      backgroundColor: c.brandDark,
+      backgroundColor: c.surface,
+      borderBottomColor: c.border,
+      borderBottomWidth: StyleSheet.hairlineWidth,
       minHeight: 56,
       paddingVertical: spacing.sm,
       ...(variant === 'inset'
@@ -193,14 +188,11 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors'], variant: 'band' 
     title: {
       fontSize: fontSize.xl,
       fontWeight: fontWeight.bold,
-      color: c.onBrand,
+      color: c.text,
     },
     subtitle: {
       fontSize: fontSize.xs,
-      color: c.onBrand,
-      // `onBrand` is already 10.9:1+ against the band; opacity carries it to a
-      // clearly secondary line without dropping under 4.5:1.
-      opacity: 0.75,
+      color: c.textMuted,
     },
     back: {
       width: HIT_SIZE,
@@ -222,7 +214,7 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors'], variant: 'band' 
     textActionLabel: {
       fontSize: fontSize.md,
       fontWeight: fontWeight.semibold,
-      color: c.onBrand,
+      color: c.text,
     },
     actionButton: {
       width: HIT_SIZE,
@@ -239,7 +231,7 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors'], variant: 'band' 
       width: 8,
       height: 8,
       borderRadius: 4,
-      backgroundColor: c.primaryOnBrand,
+      backgroundColor: c.primary,
     },
     pressed: { opacity: 0.6 },
   });

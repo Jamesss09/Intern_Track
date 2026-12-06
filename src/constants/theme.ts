@@ -141,30 +141,30 @@ export interface ThemeColors {
 
 const light: ThemeColors = {
   /** Page background. Slightly cool and off-white, never pure #FFF. */
-  bg: '#F6F5FA',
+  bg: '#F7F7F8',
   /** Cards sit on `bg` and are pure white, so they read as raised. */
   surface: '#FFFFFF',
   /** Inset fills: table stripes, secondary panels, pressed states. */
-  surfaceAlt: '#F0EEF7',
+  surfaceAlt: '#ECEDEF',
   /** Tinted panel, e.g. the "requirement met" callout. */
-  surfaceTinted: purple[50],
+  surfaceTinted: '#F3F1F6',
 
   /**
    * The deepest ramp step, so the header reads as a band *darker* than the page
    * behind it. `purple900` against `bg` is 15.0:1 — the step is unmistakable.
    */
-  brandDark: purple[900],
+  brandDark: '#232329',
   /** 16.3:1 on `brandDark`. */
   onBrand: '#FFFFFF',
   /** 7.7:1 on `brandDark` — the active tab. */
   primaryOnBrand: purple[300],
 
-  border: '#E5E2EF',
-  borderStrong: '#CFCBE0',
+  border: '#E1E2E5',
+  borderStrong: '#BFC1C7',
 
-  text: '#17151F',
-  textMuted: '#5C5870',
-  textSubtle: '#8A8699',
+  text: '#222329',
+  textMuted: '#595C65',
+  textSubtle: '#6F727B',
   /** Text on top of `primary` / `danger` / `success` fills. */
   onPrimary: '#FFFFFF',
 
@@ -195,14 +195,14 @@ const light: ThemeColors = {
    * empty part of the bar has to be visible as a groove, so this needs roughly
    * 1.4:1 against the card behind it to read at a glance.
    */
-  track: '#DED8EE',
+  track: '#DFE0E4',
 };
 
 const dark: ThemeColors = {
-  bg: '#100F16',
-  surface: '#1A1922',
-  surfaceAlt: '#232230',
-  surfaceTinted: '#241D38',
+  bg: '#141517',
+  surface: '#1E2023',
+  surfaceAlt: '#292C30',
+  surfaceTinted: '#25252B',
 
   /**
    * Two ramp steps *lighter* than light mode's `purple900`, which is the whole
@@ -214,18 +214,18 @@ const dark: ThemeColors = {
    * Against `dark.surface` it is 1.39:1, so the header still separates from the
    * cards directly beneath it.
    */
-  brandDark: purple[800],
+  brandDark: '#292A30',
   /** 10.9:1 on `brandDark`. */
-  onBrand: '#F0EEF7',
+  onBrand: '#F4F4F5',
   /** 5.9:1 on `brandDark`. */
   primaryOnBrand: purpleDark[300],
 
-  border: '#2E2C3B',
-  borderStrong: '#464358',
+  border: '#34363B',
+  borderStrong: '#555861',
 
-  text: '#F0EEF7',
-  textMuted: '#A9A5BC',
-  textSubtle: '#7E7A92',
+  text: '#F4F4F5',
+  textMuted: '#B8BBC3',
+  textSubtle: '#9DA1AB',
   onPrimary: '#150B29',
 
   primary: purpleDark[300],
@@ -250,7 +250,7 @@ const dark: ThemeColors = {
   successSoft: '#14301F',
 
   /** See the note on `light.track`: needs ~1.4:1 against the card, not a tint. */
-  track: '#3B3850',
+  track: '#40434A',
 };
 
 export type ThemeMode = 'light' | 'dark';

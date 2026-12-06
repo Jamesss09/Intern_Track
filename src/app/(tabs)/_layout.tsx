@@ -37,7 +37,7 @@ const TOAST_DELAY_MS = 700;
  */
 export default function TabsLayout() {
   const { status } = useApp();
-  const { colors: c, mode } = useTheme();
+  const { colors: c } = useTheme();
   const reduceMotion = useReduceMotion();
   const network = useNetworkState();
   const offline = network.isConnected === false || network.isInternetReachable === false;
@@ -49,29 +49,18 @@ export default function TabsLayout() {
   }, [offline]);
   const dismissToast = useCallback(() => setToastVisible(false), []);
 
-  const screenOptions = useMemo(() => {
-    // In light mode the bar is the mockup's dark band; in dark mode it stays
-    // `surface`, because a `brandDark` bar under a near-black page is a large
-    // purple block rather than a navigation strip. Each branch therefore needs
-    // its own tints — `primary` does not read on either fill.
-    const barOnBand = mode === 'light';
-
-    return {
+  const screenOptions = useMemo(() => ({
       animation: reduceMotion ? 'none' as const : 'fade' as const,
       headerStyle: { backgroundColor: c.bg },
       headerTitleStyle: { color: c.text, fontWeight: fontWeight.bold },
       headerTintColor: c.primary,
       headerShadowVisible: false,
-      tabBarActiveTintColor: barOnBand ? c.primaryOnBrand : c.primary,
-      // `textMuted`, not `textSubtle`: the inactive label is 11 px text, and
-      // `textSubtle` measures 4.22:1 on `surface`, under the 4.5:1 floor.
-      tabBarInactiveTintColor: barOnBand ? c.onBrand : c.textMuted,
+      tabBarActiveTintColor: c.primary,
+      tabBarInactiveTintColor: c.textMuted,
       tabBarStyle: {
-        backgroundColor: barOnBand ? c.brandDark : c.surface,
-        // The band carries its own separation, so a hairline would only add a
-        // line of near-black against near-black in dark mode.
-        borderTopColor: barOnBand ? c.brandDark : c.border,
-        borderTopWidth: barOnBand ? 0 : StyleSheet.hairlineWidth,
+        backgroundColor: c.surface,
+        borderTopColor: c.border,
+        borderTopWidth: StyleSheet.hairlineWidth,
         /*
          * No `height`, `paddingTop` or `paddingBottom` here, deliberately.
          *
@@ -93,13 +82,9 @@ export default function TabsLayout() {
       tabBarLabelStyle: {
         fontSize: fontSize.xs,
         fontWeight: fontWeight.semibold,
-        // Inactive tabs are `onBrand` at 60% on the band, so the label carries
-        // the same weight to match the icon rather than looking unselected.
-        opacity: barOnBand ? 0.6 : 1,
       },
       sceneStyle: { backgroundColor: c.bg },
-    };
-  }, [c, mode, reduceMotion]);
+  }), [c, reduceMotion]);
 
   // The navigator needs a flex parent now that the toast is layered over it.
   const styles = useMemo(() => StyleSheet.create({ root: { flex: 1 } }), []);

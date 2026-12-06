@@ -18,6 +18,7 @@ import React, {
   useMemo,
   useReducer,
   useRef,
+  useState,
   useSyncExternalStore,
 } from 'react';
 import { AppState as NativeAppState } from 'react-native';
@@ -86,7 +87,12 @@ export const appReducer = (state: AppState, action: Action): AppState => {
       return { ...initialState, status: 'unauthenticated' };
 
     case 'internship':
-      return { ...state, internship: action.internship, summary: null };
+      return {
+        ...state,
+        internship: action.internship,
+        summary: state.internship?.id === action.internship?.id &&
+          state.internship?.required_hours === action.internship?.required_hours ? state.summary : null,
+      };
 
     case 'summary':
       return { ...state, summary: action.summary };
@@ -123,6 +129,7 @@ export interface AppContextValue extends AppState {
   ) => Promise<void>;
   updateProfile: (fields: {
     full_name: string;
+    username?: string | null;
     student_id: string | null;
     course: string | null;
     year_level: string | null;
@@ -147,6 +154,7 @@ export interface AppContextValue extends AppState {
   syncNow: () => Promise<void>;
   refreshSummary: () => Promise<void>;
   clearError: () => void;
+  retryStartup: () => void;
 }
 
 export const AppContext = createContext<AppContextValue | undefined>(undefined);
@@ -156,6 +164,7 @@ const message = (error: unknown): string =>
 
 export const AppProvider = ({ children }: { children: React.ReactNode }) => {
   const [state, dispatch] = useReducer(appReducer, initialState);
+  const [startupAttempt, setStartupAttempt] = useState(0);
   const authRequest = useRef(0);
   const sync = useSyncExternalStore(
     syncService.subscribeSync,
@@ -243,7 +252,7 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
       authRequest.current += 1;
       unsubscribe?.();
     };
-  }, []);
+  }, [startupAttempt]);
 
   const { user, internship } = state;
   const stateUserId = user?.id;
@@ -396,6 +405,7 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
   const updateProfile = useCallback(
     async (fields: {
       full_name: string;
+      username?: string | null;
       student_id: string | null;
       course: string | null;
       year_level: string | null;
@@ -462,6 +472,10 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
   }, [state.user]);
 
   const clearError = useCallback(() => dispatch({ type: 'error', error: null }), []);
+  const retryStartup = useCallback(() => {
+    clearError();
+    setStartupAttempt((attempt) => attempt + 1);
+  }, [clearError]);
 
   const synchronize = useCallback(
     () => state.user ? syncService.syncNow(state.user.id) : Promise.resolve(),
@@ -485,6 +499,7 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
       syncNow: synchronize,
       refreshSummary,
       clearError,
+      retryStartup,
     }),
     [
       state,
@@ -502,6 +517,7 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
       synchronize,
       refreshSummary,
       clearError,
+      retryStartup,
     ],
   );
 

@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '@/hooks/useTheme';
+import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { contentWidth, fontSize, fontWeight, radius, spacing } from '@/constants/theme';
 
 interface BottomSheetProps {
@@ -34,6 +35,7 @@ interface BottomSheetProps {
  */
 export const BottomSheet = ({ visible, onClose, title, children }: BottomSheetProps) => {
   const { colors: c, elevation } = useTheme();
+  const reduceMotion = useReduceMotion();
   const insets = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(c), [c]);
 
@@ -41,7 +43,7 @@ export const BottomSheet = ({ visible, onClose, title, children }: BottomSheetPr
     <Modal
       visible={visible}
       transparent
-      animationType="slide"
+      animationType={reduceMotion ? 'none' : 'slide'}
       onRequestClose={onClose}
       statusBarTranslucent
     >
