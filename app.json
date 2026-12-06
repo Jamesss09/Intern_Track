@@ -2,7 +2,7 @@
   "expo": {
     "name": "InternTrack",
     "slug": "interntrack",
-    "version": "2.1.0",
+    "version": "2.1.1",
     "scheme": "interntrack",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -68,7 +68,16 @@
         }
       ],
       "expo-background-task",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 24,
+            "extraProguardRules": "# WorkManager's Room database is instantiated by reflection before React starts.\n# Build 11's R8 output removed its no-argument constructor, crashing every launch.\n-keep class androidx.work.impl.WorkDatabase_Impl { *; }"
+          }
+        }
+      ]
     ],
     "extra": {
       "router": {},

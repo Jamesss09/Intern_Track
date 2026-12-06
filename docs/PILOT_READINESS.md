@@ -159,8 +159,32 @@ device. Include a low-memory Android device if possible.
 
 ## 5. Pilot release notes
 
+### Startup hotfix — 7 December 2026
+
+- App version `2.1.1`; EAS assigns the next Android version code.
+- Confirmed on the Infinix Hot 50 Pro+ running Android 15: build 11
+  crashes in `androidx.startup.InitializationProvider`, before React starts,
+  with `NoSuchMethodException: androidx.work.impl.WorkDatabase_Impl.<init> []`.
+  APK disassembly confirms the class has no constructor in that release.
+- Configure `expo-build-properties` to keep the WorkManager Room implementation,
+  including its reflected constructor, in optimized release builds. Keep
+  background synchronization enabled; do not disable the initializer or edit
+  generated native projects. No log database migration is needed.
+- Package, signing credentials, and minimum Android SDK 24 remain unchanged.
+- TypeScript, Expo lint, all 396 tests (22 suites), and Expo Doctor (20/20)
+  pass. Regression tests execute the real Expo prebuild mod against an in-memory
+  ProGuard file and check that the keep rule survives repeated application.
+- Release gate: inspect the replacement APK for a public no-argument
+  `WorkDatabase_Impl` constructor, verify its signature, and have the tester
+  install it over build 11 and verify cold startup. Code tests and APK integrity
+  checks alone do not establish that a release starts successfully.
+- The separate "package appears to be invalid" attempts logged a v2 signature
+  content-digest mismatch. Check that a download is complete and matches the
+  published APK hash before opening it. A `.pending` download is not ready.
+
 ### Preview build 11 — 6 December 2026
 
+- **Known broken startup; superseded by the startup hotfix above.**
 - App version `2.1.0`, native `versionCode 11`, source commit `253f7a0`.
   Package remains `com.interntrack.app`.
 - [Completed EAS build](https://expo.dev/accounts/jeymzzz/projects/interntrack/builds/c573ab21-e685-48c3-ab05-fa680b85fabe)
