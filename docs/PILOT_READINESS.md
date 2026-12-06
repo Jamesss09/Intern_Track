@@ -68,6 +68,14 @@ npx eas-cli@latest build --platform ios --profile preview
 - Record the app version, native build number, commit, build URL, and tester list
   in the pilot release notes.
 
+### Installing a new preview
+
+Install a new preview **over** the existing app. An in-place Android update keeps
+the SQLite cache; uninstalling clears it. A day labelled **Not backed up** exists
+only on that phone, so never uninstall while Settings → Cloud backup shows a
+pending change or an error. Confirm the backup is complete before removing the
+app or moving to another device.
+
 ## 3. Real-device acceptance matrix
 
 Run on at least one current Android device and, when available, one current iOS
@@ -89,6 +97,12 @@ device. Include a low-memory Android device if possible.
 
 - [ ] Create and edit a placement offline.
 - [ ] Create, edit, and delete attendance offline.
+- [ ] Log a day online and confirm the success sheet says it was backed up, then
+  confirm the Records label disappears without reopening the app.
+- [ ] Log a day offline and confirm the success sheet says it was not backed up,
+  Settings → Cloud backup lists it, and Sync now clears it after reconnecting.
+- [ ] Install a preview over the previous build and confirm every local day
+  survives the update.
 - [ ] Replace and remove a profile photo offline.
 - [ ] Force-close while offline; confirm all local changes remain.
 - [ ] Reconnect; confirm pending count reaches zero and a second device receives
