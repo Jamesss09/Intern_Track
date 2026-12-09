@@ -15,6 +15,7 @@ import {
   formatDateLong,
   formatTimeNoMeridiem,
   monthLabel,
+  monthsOfYear,
   partsToTime24,
   shiftMonthIso,
   startOfMonthIso,
@@ -237,6 +238,29 @@ describe('shiftMonthIso', () => {
 
   it('returns the same month for a zero step', () => {
     expect(shiftMonthIso('2026-09-01', 0)).toBe('2026-09-01');
+  });
+});
+
+describe('monthsOfYear', () => {
+  it('lists every month of the year as a first-of-month key', () => {
+    expect(monthsOfYear(2027)).toEqual([
+      '2027-01-01',
+      '2027-02-01',
+      '2027-03-01',
+      '2027-04-01',
+      '2027-05-01',
+      '2027-06-01',
+      '2027-07-01',
+      '2027-08-01',
+      '2027-09-01',
+      '2027-10-01',
+      '2027-11-01',
+      '2027-12-01',
+    ]);
+  });
+
+  it('keeps the year in the key when stepping into a new one', () => {
+    expect(monthsOfYear(2028)[1]).toBe('2028-02-01');
   });
 });
 

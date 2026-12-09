@@ -7,8 +7,8 @@ import { useTheme } from '@/hooks/useTheme';
 import type { DailyTotal } from '@/services/timeRecordService';
 import type { TimeRecord } from '@/types';
 import {
-  buildMonthWeeks, formatDateWithWeekday, formatTimeRange, monthLabel, shiftMonthIso, startOfMonthIso,
-  todayIso,
+  buildMonthWeeks, formatDateWithWeekday, formatDayOfMonth, formatMonthAbbrev, formatTimeRange,
+  monthLabel, monthsOfYear, shiftMonthIso, startOfMonthIso, todayIso,
 } from '@/utils/dateFormatter';
 import { formatDuration } from '@/utils/timeCalculator';
 import { fontSize, fontWeight, NUMERIC, radius, spacing } from '@/constants/theme';
@@ -36,11 +36,10 @@ const DetailRow = ({
 );
 
 export function ActivityCalendar({
-  days, records, placementStart,
+  days, records,
 }: {
   days: DailyTotal[];
   records: TimeRecord[];
-  placementStart: string;
 }) {
   const { colors: c } = useTheme();
   const today = todayIso();
@@ -48,6 +47,8 @@ export function ActivityCalendar({
   const [month, setMonth] = useState(currentMonth);
   const [selected, selectDay] = useState(today);
   const [detailsDate, setDetailsDate] = useState<string | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerYear, setPickerYear] = useState(Number(currentMonth.slice(0, 4)));
   const minutesByDay = useMemo(() => new Map(days.map((day) => [day.date, day.total_minutes])), [days]);
   const recordsByDay = useMemo(() => {
     const map = new Map<string, TimeRecord[]>();
@@ -62,16 +63,25 @@ export function ActivityCalendar({
     return map;
   }, [records]);
   const weeks = useMemo(() => buildMonthWeeks(month), [month]);
-  const firstMonth = [currentMonth, startOfMonthIso(placementStart), startOfMonthIso(days.at(-1)?.date ?? today)].sort()[0];
-  const lastMonth = [currentMonth, startOfMonthIso(days[0]?.date ?? today)].sort()[1];
   const previous = shiftMonthIso(month, -1);
   const next = shiftMonthIso(month, 1);
+  const pickerMonths = useMemo(() => monthsOfYear(pickerYear), [pickerYear]);
   const detailsRecords = detailsDate ? recordsByDay.get(detailsDate) ?? [] : [];
   const detailsMinutes = detailsDate ? minutesByDay.get(detailsDate) ?? 0 : 0;
 
   const changeMonth = (value: string) => {
     setMonth(value);
     selectDay(value === currentMonth ? today : days.find((day) => day.date.startsWith(value.slice(0, 7)))?.date ?? value);
+  };
+
+  const openPicker = () => {
+    setPickerYear(Number(month.slice(0, 4)));
+    setPickerOpen(true);
+  };
+
+  const chooseMonth = (value: string) => {
+    changeMonth(value);
+    setPickerOpen(false);
   };
 
   const openDay = (date: string) => {
@@ -85,18 +95,29 @@ export function ActivityCalendar({
     <View style={styles.calendar}>
       <View style={styles.header}>
         <Pressable accessibilityRole="button" accessibilityLabel="Previous activity month"
-          disabled={previous < firstMonth} onPress={() => changeMonth(previous)} style={styles.arrow}>
-          <Ionicons name="chevron-back" size={19} color={previous < firstMonth ? c.textSubtle : c.primary} />
+          onPress={() => changeMonth(previous)} style={styles.arrow}>
+          <Ionicons name="chevron-back" size={19} color={c.primary} />
         </Pressable>
-        <Text accessibilityRole="header" style={[styles.month, { color: c.text }]}>{monthLabel(month)}</Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${monthLabel(month)}. Choose month and year`}
+          accessibilityHint="Opens a month and year picker"
+          onPress={openPicker}
+          style={styles.monthButton}
+        >
+          <Text style={[styles.month, { color: c.text }]}>{monthLabel(month)}</Text>
+          <Ionicons name="chevron-down" size={15} color={c.textMuted} />
+        </Pressable>
         <Pressable accessibilityRole="button" accessibilityLabel="Next activity month"
-          disabled={next > lastMonth} onPress={() => changeMonth(next)} style={styles.arrow}>
-          <Ionicons name="chevron-forward" size={19} color={next > lastMonth ? c.textSubtle : c.primary} />
+          onPress={() => changeMonth(next)} style={styles.arrow}>
+          <Ionicons name="chevron-forward" size={19} color={c.primary} />
         </Pressable>
       </View>
       <View style={styles.row} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
         {WEEKDAYS.map((day) => (
-          <Text key={day} style={[styles.weekday, { color: c.textMuted }]}>{day}</Text>
+          <Text key={day} numberOfLines={1} maxFontSizeMultiplier={1.5} style={[styles.weekday, { color: c.textMuted }]}>
+            {day}
+          </Text>
         ))}
       </View>
       {weeks.map((week, row) => (
@@ -117,7 +138,13 @@ export function ActivityCalendar({
                   borderColor: date === selected ? c.text : level === 2 ? c.primary : 'transparent',
                 }]}
               >
-                <Text style={[styles.day, { color: level === 3 ? c.onPrimary : c.text }]}>{Number(date.slice(-2))}</Text>
+                <Text
+                  numberOfLines={1}
+                  maxFontSizeMultiplier={1.5}
+                  style={[styles.day, { color: level === 3 ? c.onPrimary : c.text }]}
+                >
+                  {formatDayOfMonth(date)}
+                </Text>
               </Pressable>
             );
           })}
@@ -183,6 +210,60 @@ export function ActivityCalendar({
           </View>
         ) : null}
       </BottomSheet>
+
+      <BottomSheet
+        visible={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        title="Choose month"
+      >
+        <View style={styles.picker}>
+          <View style={styles.yearRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Previous year"
+              onPress={() => setPickerYear((year) => year - 1)}
+              style={styles.arrow}
+            >
+              <Ionicons name="chevron-back" size={19} color={c.primary} />
+            </Pressable>
+            <Text accessibilityRole="header" style={[styles.year, { color: c.text }]}>{pickerYear}</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Next year"
+              onPress={() => setPickerYear((year) => year + 1)}
+              style={styles.arrow}
+            >
+              <Ionicons name="chevron-forward" size={19} color={c.primary} />
+            </Pressable>
+          </View>
+
+          <View style={styles.monthGrid}>
+            {pickerMonths.map((option) => {
+              const isCurrent = option === month;
+              return (
+                <Pressable
+                  key={option}
+                  accessibilityRole="button"
+                  accessibilityLabel={monthLabel(option)}
+                  accessibilityState={{ selected: isCurrent }}
+                  onPress={() => chooseMonth(option)}
+                  style={[
+                    styles.monthOption,
+                    {
+                      backgroundColor: isCurrent ? c.primary : c.surfaceAlt,
+                      borderColor: isCurrent ? c.primary : c.border,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.monthOptionText, { color: isCurrent ? c.onPrimary : c.text }]}>
+                    {formatMonthAbbrev(option)}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      </BottomSheet>
     </View>
   );
 }
@@ -191,15 +272,30 @@ const styles = StyleSheet.create({
   calendar: { gap: spacing.sm },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   arrow: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  month: { flex: 1, textAlign: 'center', fontSize: fontSize.md, fontWeight: fontWeight.semibold },
+  monthButton: {
+    flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center',
+    justifyContent: 'center', gap: spacing.xs,
+  },
+  month: { textAlign: 'center', fontSize: fontSize.md, fontWeight: fontWeight.semibold },
   row: { flexDirection: 'row', gap: spacing.xs },
   weekday: { flex: 1, textAlign: 'center', fontSize: fontSize.xs },
   cell: {
-    flex: 1, minHeight: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radius.sm, borderWidth: 1,
+    flex: 1, minWidth: 0, minHeight: 44, alignItems: 'center', justifyContent: 'center',
+    borderRadius: radius.sm, borderWidth: 1,
   },
   blank: { borderColor: 'transparent' },
   day: { fontSize: fontSize.sm, fontWeight: fontWeight.medium },
   legend: { fontSize: fontSize.xs },
+
+  picker: { gap: spacing.md, paddingBottom: spacing.sm },
+  yearRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.md },
+  year: { ...NUMERIC, minWidth: 84, textAlign: 'center', fontSize: fontSize.lg, fontWeight: fontWeight.bold },
+  monthGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  monthOption: {
+    width: '30%', minHeight: 44, alignItems: 'center', justifyContent: 'center',
+    borderRadius: radius.md, borderWidth: 1,
+  },
+  monthOptionText: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold },
 
   details: { gap: spacing.md, paddingBottom: spacing.sm },
   emptyDay: { alignItems: 'center', gap: spacing.sm, paddingVertical: spacing.xl },

@@ -252,6 +252,19 @@ export const shiftMonthIso = (iso: string, months: number): string => {
   return `${d.getFullYear()}-${m}-01`;
 };
 
+/**
+ * Every first-of-month key in a calendar year, oldest first.
+ *
+ * The Activity calendar's month picker needs the whole year at once; deriving
+ * the keys here keeps the zero padding and the `01` day in one tested place
+ * instead of in the component's render body.
+ */
+export const monthsOfYear = (year: number): string[] =>
+  Array.from(
+    { length: 12 },
+    (_, index) => `${year}-${String(index + 1).padStart(2, '0')}-01`,
+  );
+
 /** `2026-09-01` -> `"September 2026"`. The heading on a monthly form. */
 export const monthLabel = (iso: string): string =>
   new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' }).format(parseIsoDate(iso));

@@ -202,7 +202,7 @@ export default function ProgressScreen() {
 
         <View style={[styles.card, elevation.sm]}>
           <Text style={styles.cardTitle}>Activity calendar</Text>
-          <ActivityCalendar days={daily} records={records} placementStart={internship.start_date} />
+          <ActivityCalendar days={daily} records={records} />
         </View>
 
         <View style={[styles.card, styles.goalCard, elevation.sm]}>
