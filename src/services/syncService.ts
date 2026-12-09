@@ -30,6 +30,17 @@ export interface SyncSnapshot {
   sessionExpired: boolean;
 }
 
+export interface SyncOptions {
+  /**
+   * Retry outbox items even when their backoff window has not elapsed.
+   *
+   * Backoff protects the server from a failing client, but a student tapping
+   * "Sync now" is explicitly asking for that retry, so the manual and network
+   * reconnect paths force one pass.
+   */
+  force?: boolean;
+}
+
 interface CloudProfile extends queries.CloudProfileCache {
   id: string;
 }
@@ -61,6 +72,7 @@ let activeUserId: number | null = null;
 let generation = 0;
 let running: Promise<void> | null = null;
 let rerunRequested = false;
+let rerunForceRequested = false;
 
 const messageOf = (error: unknown, fallback = 'Synchronization failed.'): string => {
   if (error instanceof Error && error.message) return error.message;
@@ -104,6 +116,7 @@ export const setActiveSyncUser = (userId: number | null): void => {
   activeUserId = userId;
   generation += 1;
   rerunRequested = false;
+  rerunForceRequested = false;
   snapshot = {
     status: 'offline',
     pending: 0,
@@ -384,6 +397,40 @@ const pushVersionedItem = async (
           authUserId,
           changes,
         );
+        if (!result && row.is_active === 1 && !row.deleted_at) {
+          // A reinstall can create a new local placement before the cloud one
+          // is pulled. The UUID insert then collides with the single-active
+          // index rather than the primary key. Archive the stale active row and
+          // retry, so the days logged under the new placement can follow it.
+          const active = await supabase
+            .from('internships')
+            .select('id, version')
+            .eq('user_id', authUserId)
+            .eq('is_active', true)
+            .is('deleted_at', null)
+            .maybeSingle();
+          if (active.error) throw active.error;
+          if (active.data && active.data.id !== row.remote_id) {
+            const archived = await supabase
+              .from('internships')
+              .update({ is_active: false })
+              .eq('id', active.data.id)
+              .eq('user_id', authUserId)
+              .eq('version', active.data.version)
+              .select('version')
+              .maybeSingle();
+            if (archived.error) throw archived.error;
+            if (archived.data) {
+              const retried = await supabase
+                .from('internships')
+                .insert(payload)
+                .select('version, updated_at')
+                .single();
+              if (retried.error) throw retried.error;
+              result = retried.data as PushResult;
+            }
+          }
+        }
       } else {
         result = response.data as PushResult;
       }
@@ -422,6 +469,25 @@ const pushVersionedItem = async (
           authUserId,
           changes,
         );
+        if (!result && !row.deleted_at) {
+          // The same day may already exist under a different UUID on another
+          // device. Surface both versions for review instead of retrying a
+          // unique-constraint violation until the outbox gives up.
+          const conflicting = await supabase
+            .from('time_records')
+            .select('*')
+            .eq('user_id', authUserId)
+            .eq('internship_id', internship.remote_id)
+            .eq('date', row.date)
+            .eq('time_in', row.time_in)
+            .is('deleted_at', null)
+            .maybeSingle();
+          if (conflicting.error) throw conflicting.error;
+          if (conflicting.data) {
+            await recordConflict(item, local, conflicting.data as CloudRow);
+            return;
+          }
+        }
       } else {
         result = response.data as PushResult;
       }
@@ -480,14 +546,18 @@ const retryAt = (attemptCount: number) => {
 const push = async (
   user: User,
   expectedGeneration: number,
+  ignoreBackoff = false,
 ): Promise<unknown | null> => {
   const db = await getDatabase();
   const items = await queries.listReadySyncMutations(
     db,
     user.id,
     new Date().toISOString(),
+    50,
+    ignoreBackoff,
   );
   let firstError: unknown = null;
+  const failedInternshipIds = new Set<number>();
 
   for (const item of items) {
     if (!isCurrent(user.id, expectedGeneration)) return firstError;
@@ -497,6 +567,17 @@ const push = async (
         await queries.completeSyncMutation(db, item.id, user.id);
         continue;
       }
+      if (item.entity_type === 'time_record' && item.operation !== 'delete') {
+        const parentId = (local as TimeRecord).internship_id;
+        const parentStillQueued =
+          failedInternshipIds.has(parentId) ||
+          Boolean(await queries.getSyncQueueItem(db, user.id, 'internship', parentId));
+        if (parentStillQueued) {
+          // The day cannot land before its placement. Skipping it preserves its
+          // retry budget instead of recording a foreign-key failure it cannot fix.
+          continue;
+        }
+      }
       if (item.entity_type === 'avatar') {
         await pushAvatar(item, local as User);
       } else {
@@ -504,6 +585,7 @@ const push = async (
       }
     } catch (error) {
       firstError ??= error;
+      if (item.entity_type === 'internship') failedInternshipIds.add(item.entity_local_id);
       await queries.failSyncMutation(
         db,
         item.id,
@@ -787,7 +869,11 @@ const refreshCounts = async (userId: number) => {
   };
 };
 
-const performSync = async (userId: number, expectedGeneration: number) => {
+const performSync = async (
+  userId: number,
+  expectedGeneration: number,
+  options: SyncOptions = {},
+) => {
   if (!isCurrent(userId, expectedGeneration)) return;
   const db = await getDatabase();
   const local = await queries.getUserById(db, userId);
@@ -801,18 +887,34 @@ const performSync = async (userId: number, expectedGeneration: number) => {
     return;
   }
 
-  const auth = await supabase.auth.getUser();
+  // Reading the saved session is local; `getUser()` is a network round-trip.
+  // Only validate with the server when the session is missing or about to
+  // expire, so a flaky mobile connection cannot block every upload.
+  const saved = await supabase.auth.getSession();
   if (!isCurrent(userId, expectedGeneration)) return;
-  if (auth.error || auth.data.user?.id !== local.auth_user_id) {
-    const status = 'status' in (auth.error ?? {}) ? Number(auth.error?.status) : 0;
-    const sessionExpired = !auth.error || status === 400 || status === 401 || status === 403;
+  let authUserId = saved.data.session?.user?.id ?? null;
+  let authError: unknown = saved.error;
+  const expiresAt = saved.data.session?.expires_at ?? 0;
+  if (!authError && (!authUserId || expiresAt * 1000 - Date.now() < 60_000)) {
+    const auth = await supabase.auth.getUser();
+    if (!isCurrent(userId, expectedGeneration)) return;
+    authUserId = auth.data.user?.id ?? null;
+    authError = auth.error;
+  }
+
+  if (authError || authUserId !== local.auth_user_id) {
+    const status =
+      typeof authError === 'object' && authError !== null && 'status' in authError
+        ? Number((authError as { status?: number }).status)
+        : 0;
+    const sessionExpired = !authError || status === 400 || status === 401 || status === 403;
     publish({
       status: 'error',
       ...counts,
       sessionExpired,
       error: sessionExpired
         ? 'Your session has expired. Sign in again to resume synchronization.'
-        : messageOf(auth.error),
+        : messageOf(authError),
     });
     return;
   }
@@ -820,7 +922,7 @@ const performSync = async (userId: number, expectedGeneration: number) => {
   publish({ status: 'syncing', ...counts, error: null, sessionExpired: false });
   try {
     const user = await ensureInitialOutbox(local);
-    const pushError = await push(user, expectedGeneration);
+    const pushError = await push(user, expectedGeneration, options.force);
     if (!isCurrent(userId, expectedGeneration)) return;
 
     const pulled = await pull(user, expectedGeneration);
@@ -833,7 +935,7 @@ const performSync = async (userId: number, expectedGeneration: number) => {
         const collapsed = await collapseExactDuplicateDays(userId);
         if (collapsed > 0 && isCurrent(userId, expectedGeneration)) {
           // These tombstones were queued after the push pass that just ran.
-          cleanupError = await push(user, expectedGeneration);
+          cleanupError = await push(user, expectedGeneration, options.force);
         }
       } catch (error) {
         dedupeError = error;
@@ -841,11 +943,15 @@ const performSync = async (userId: number, expectedGeneration: number) => {
     }
     if (!isCurrent(userId, expectedGeneration)) return;
 
-    const error = pushError ?? pulled.error ?? dedupeError ?? cleanupError;
+    const counts = await refreshCounts(userId);
+    const pendingError = counts.pending > 0
+      ? (await queries.getPendingSyncError(db, userId)) ?? 'Some changes are waiting to upload.'
+      : null;
+    const error = pushError ?? pulled.error ?? dedupeError ?? cleanupError ?? pendingError;
     publish({
       status: error ? 'error' : 'synced',
-      ...(await refreshCounts(userId)),
-      error: error ? messageOf(error) : null,
+      ...counts,
+      error: typeof error === 'string' ? error : error ? messageOf(error) : null,
       // A completed pull is what the dashboard and Records reload on. It stays
       // true even if an unrelated upload failed, so a stuck avatar cannot leave
       // the app in "Restoring your saved days..." forever.
@@ -865,16 +971,19 @@ const performSync = async (userId: number, expectedGeneration: number) => {
   }
 };
 
-export const syncNow = (userId: number): Promise<void> => {
+export const syncNow = (userId: number, options: SyncOptions = {}): Promise<void> => {
   if (activeUserId !== userId) return Promise.resolve();
   rerunRequested = true;
+  if (options.force) rerunForceRequested = true;
   if (!running) {
     const expectedGeneration = generation;
     running = (async () => {
       while (rerunRequested && isCurrent(userId, expectedGeneration)) {
         rerunRequested = false;
+        const force = rerunForceRequested;
+        rerunForceRequested = false;
         try {
-          await performSync(userId, expectedGeneration);
+          await performSync(userId, expectedGeneration, { force });
         } catch (error) {
           if (isCurrent(userId, expectedGeneration)) {
             const counts = await refreshCounts(userId).catch(() => ({
@@ -911,7 +1020,9 @@ export const syncInBackground = async (userId: number): Promise<void> => {
   const ownsActiveUser = activeUserId === null;
   if (ownsActiveUser) setActiveSyncUser(userId);
   try {
-    await syncNow(userId);
+    // A background wake is a rare, OS-granted retry window. Bypass outbox
+    // backoff here; the foreground retry loop still respects it.
+    await syncNow(userId, { force: true });
   } finally {
     if (ownsActiveUser) setActiveSyncUser(null);
   }

@@ -273,13 +273,21 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
     void syncService.syncNow(userId);
     const networkSubscription = Network.addNetworkStateListener((network) => {
       if (network.isConnected !== false && network.isInternetReachable !== false) {
-        void syncService.syncNow(userId);
+        // Reconnecting is an explicit chance to catch up, so retry even items
+        // still inside their backoff window.
+        void syncService.syncNow(userId, { force: true });
       } else {
         void syncService.markOffline(userId);
       }
     });
     const appStateSubscription = NativeAppState.addEventListener('change', (next) => {
-      if (next === 'active') void syncService.syncNow(userId);
+      if (next === 'active') {
+        void syncService.syncNow(userId);
+      } else if (syncService.getSyncSnapshot().pending > 0) {
+        // The process may be suspended at any moment after this transition;
+        // start the upload now instead of waiting for the next launch.
+        void syncService.syncNow(userId, { force: true });
+      }
     });
 
     /**
@@ -509,7 +517,9 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
   }, [clearError]);
 
   const synchronize = useCallback(
-    () => state.user ? syncService.syncNow(state.user.id) : Promise.resolve(),
+    () => state.user
+      ? syncService.syncNow(state.user.id, { force: true })
+      : Promise.resolve(),
     [state.user],
   );
 

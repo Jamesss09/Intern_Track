@@ -72,6 +72,35 @@ describe('offline mutation outbox', () => {
     await expect(timeRecordService.listByInternship(currentId)).resolves.toEqual([]);
   });
 
+  it('uploads profile, placement, and days before an avatar', async () => {
+    const future = new Date(Date.now() + 60_000).toISOString();
+    for (const [index, entityType] of [
+      'avatar',
+      'time_record',
+      'internship',
+      'profile',
+    ].entries()) {
+      await queries.enqueueSyncMutation(testDb.db, {
+        userId: 1,
+        entityType: entityType as 'avatar' | 'time_record' | 'internship' | 'profile',
+        entityLocalId: index + 1,
+        entityRemoteId: entityType === 'time_record'
+          ? '33333333-3333-4333-8333-333333333333'
+          : '11111111-1111-4111-8111-111111111111',
+        expectedVersion: 0,
+      });
+    }
+
+    const queue = await queries.listReadySyncMutations(testDb.db, 1, future);
+
+    expect(queue.map((item) => item.entity_type)).toEqual([
+      'profile',
+      'internship',
+      'time_record',
+      'avatar',
+    ]);
+  });
+
   it('atomically queues placement and record writes, then keeps a record tombstone', async () => {
     const internshipId = await internshipService.createInternship({
       user_id: 1,

@@ -861,12 +861,13 @@ export const listReadySyncMutations = (
   userId: number,
   now: string,
   limit = 50,
+  ignoreBackoff = false,
 ) =>
   db.getAllAsync<SyncQueueItem>(
     `SELECT *
        FROM sync_queue
       WHERE user_id = ?
-        AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
+        AND (? = 1 OR next_attempt_at IS NULL OR next_attempt_at <= ?)
       ORDER BY
         CASE
           WHEN operation = 'delete' THEN
@@ -890,15 +891,16 @@ export const listReadySyncMutations = (
             END
           ELSE
             CASE entity_type
-              WHEN 'avatar' THEN 0
-              WHEN 'profile' THEN 1
-              WHEN 'internship' THEN 2
-              WHEN 'time_record' THEN 3
+              WHEN 'profile' THEN 0
+              WHEN 'internship' THEN 1
+              WHEN 'time_record' THEN 2
+              WHEN 'avatar' THEN 3
             END
         END,
         id
       LIMIT ?`,
     userId,
+    ignoreBackoff ? 1 : 0,
     now,
     limit,
   );
@@ -936,6 +938,19 @@ export const countPendingSyncMutations = async (
       [userId],
     )
   )?.count ?? 0;
+
+export const getPendingSyncError = async (
+  db: SQLiteDatabase,
+  userId: number,
+): Promise<string | null> =>
+  (
+    await db.getFirstAsync<{ last_error: string }>(
+      `SELECT last_error FROM sync_queue
+        WHERE user_id = ? AND last_error IS NOT NULL
+        ORDER BY updated_at DESC, id DESC LIMIT 1`,
+      [userId],
+    )
+  )?.last_error ?? null;
 
 /**
  * Active days the cloud has not acknowledged.

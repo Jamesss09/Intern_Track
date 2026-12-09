@@ -12,7 +12,7 @@ jest.mock('@/database/database', () => ({
 }));
 jest.mock('@/lib/supabase', () => ({
   supabase: {
-    auth: { getUser: jest.fn() },
+    auth: { getUser: jest.fn(), getSession: jest.fn() },
     rpc: jest.fn(),
     from: jest.fn(),
     storage: { from: jest.fn() },
@@ -25,6 +25,7 @@ jest.mock('@/services/avatarService', () => ({
 
 const AUTH_ID = '11111111-1111-4111-8111-111111111111';
 const INTERNSHIP_REMOTE_ID = '22222222-2222-4222-8222-222222222222';
+const OLD_INTERNSHIP_REMOTE_ID = '66666666-6666-4666-8666-666666666666';
 const RECORD_REMOTE_ID = '33333333-3333-4333-8333-333333333333';
 const SERVER_TIME = '2026-11-30T12:00:00.000Z';
 
@@ -36,14 +37,23 @@ let remoteRecord: Record<string, unknown> | null;
 let remoteInternship: Record<string, unknown> | null;
 let pullRows: Record<string, unknown[]>;
 let insertError: { code: string; message: string } | null;
+let insertErrorByTable: Record<string, { code: string; message: string } | null>;
+let duplicateInsertOnce: Record<string, { code: string; message: string } | null>;
+let activeCloudInternship: Record<string, unknown> | null;
+let conflictingCloudRecord: Record<string, unknown> | null;
 
 const builderFor = (table: string) => {
   let mode: 'read' | 'insert' | 'update' = 'read';
+  const filters: [string, unknown][] = [];
   const builder: Record<string, jest.Mock | ((...args: unknown[]) => PromiseLike<unknown>)> = {};
   const chain = () => builder;
-  for (const method of ['select', 'eq', 'lte', 'gt', 'or', 'order', 'limit']) {
+  for (const method of ['select', 'lte', 'gt', 'or', 'order', 'limit', 'is']) {
     builder[method] = jest.fn(chain);
   }
+  builder.eq = jest.fn((column: string, value: unknown) => {
+    filters.push([column, value]);
+    return builder;
+  });
   builder.insert = jest.fn((payload: unknown) => {
     mode = 'insert';
     insertedPayloads.push(payload);
@@ -54,14 +64,43 @@ const builderFor = (table: string) => {
     updatedPayloads.push(payload);
     return builder;
   });
-  builder.single = jest.fn(async () => ({
-    data: insertError ? null : { version: 1, updated_at: SERVER_TIME },
-    error: insertError,
-  }));
+  builder.single = jest.fn(async () => {
+    const once = duplicateInsertOnce[table];
+    if (mode === 'insert' && once) {
+      duplicateInsertOnce[table] = null;
+      return { data: null, error: once };
+    }
+    const error = insertErrorByTable[table] ?? insertError;
+    return {
+      data: error ? null : { version: 1, updated_at: SERVER_TIME },
+      error,
+    };
+  });
   builder.maybeSingle = jest.fn(async () => {
     if (mode === 'update') return { data: updateResult, error: null };
-    if (table === 'time_records') return { data: remoteRecord, error: null };
-    if (table === 'internships') return { data: remoteInternship, error: null };
+    const idFilter = filters.find(([column]) => column === 'id')?.[1];
+    if (table === 'time_records') {
+      if (idFilter) {
+        return {
+          data: remoteRecord && remoteRecord.id === idFilter ? remoteRecord : null,
+          error: null,
+        };
+      }
+      const dateFilter = filters.find(([column]) => column === 'date')?.[1];
+      if (dateFilter) return { data: conflictingCloudRecord, error: null };
+      return { data: remoteRecord, error: null };
+    }
+    if (table === 'internships') {
+      const activeQuery = filters.some(([column, value]) => column === 'is_active' && value === true);
+      if (activeQuery) return { data: activeCloudInternship, error: null };
+      if (idFilter) {
+        return {
+          data: remoteInternship && remoteInternship.id === idFilter ? remoteInternship : null,
+          error: null,
+        };
+      }
+      return { data: remoteInternship, error: null };
+    }
     return { data: null, error: null };
   });
   builder.then = (onFulfilled: unknown, onRejected: unknown) =>
@@ -131,6 +170,10 @@ beforeEach(() => {
   remoteInternship = null;
   pullRows = {};
   insertError = null;
+  insertErrorByTable = {};
+  duplicateInsertOnce = {};
+  activeCloudInternship = null;
+  conflictingCloudRecord = null;
   jest.mocked(getDatabase).mockResolvedValue(testDb.db);
   jest.mocked(withDatabaseTransaction).mockImplementation((task) => testDb.transaction(task));
   jest.mocked(Network.getNetworkStateAsync).mockResolvedValue({
@@ -139,6 +182,15 @@ beforeEach(() => {
   } as never);
   jest.mocked(supabase.auth.getUser).mockResolvedValue({
     data: { user: { id: AUTH_ID } },
+    error: null,
+  } as never);
+  jest.mocked(supabase.auth.getSession).mockResolvedValue({
+    data: {
+      session: {
+        user: { id: AUTH_ID },
+        expires_at: Math.floor(Date.now() / 1000) + 3_600,
+      },
+    },
     error: null,
   } as never);
   jest.mocked(supabase.rpc).mockResolvedValue({ data: SERVER_TIME, error: null } as never);
@@ -151,6 +203,337 @@ afterEach(() => {
 });
 
 describe('versioned cloud synchronization', () => {
+  it('leaves a child day ready when its placement upload fails in the same pass', async () => {
+    seedAccount(0);
+    testDb.native.prepare(
+      `UPDATE internships
+          SET cloud_version = 0, server_updated_at = NULL, sync_status = 'pending'
+        WHERE id = 1`,
+    ).run();
+    insertErrorByTable.internships = { code: '08006', message: 'Connection reset' };
+    await queries.enqueueSyncMutation(testDb.db, {
+      userId: 1,
+      entityType: 'internship',
+      entityLocalId: 1,
+      entityRemoteId: INTERNSHIP_REMOTE_ID,
+      expectedVersion: 0,
+    });
+    await queries.enqueueSyncMutation(testDb.db, {
+      userId: 1,
+      entityType: 'time_record',
+      entityLocalId: 1,
+      entityRemoteId: RECORD_REMOTE_ID,
+      expectedVersion: 0,
+    });
+    setActiveSyncUser(1);
+
+    await syncNow(1);
+
+    expect(insertedPayloads).toEqual([
+      expect.objectContaining({ company_name: 'Acme' }),
+    ]);
+    const internshipQueue = await queries.getSyncQueueItem(testDb.db, 1, 'internship', 1);
+    const recordQueue = await queries.getSyncQueueItem(testDb.db, 1, 'time_record', 1);
+    expect(internshipQueue).toMatchObject({ attempt_count: 1 });
+    expect(recordQueue).toMatchObject({ attempt_count: 0, next_attempt_at: null });
+  });
+
+  it('archives the older active cloud placement before retrying a reinstalled setup', async () => {
+    seedAccount(0);
+    testDb.native.prepare(
+      `UPDATE internships
+          SET cloud_version = 0, server_updated_at = NULL, sync_status = 'pending'
+        WHERE id = 1`,
+    ).run();
+    duplicateInsertOnce.internships = {
+      code: '23505',
+      message: 'duplicate key value violates unique constraint "internships_one_active_per_user_idx"',
+    };
+    activeCloudInternship = {
+      id: OLD_INTERNSHIP_REMOTE_ID,
+      user_id: AUTH_ID,
+      company_name: 'Old placement',
+      position: 'Intern',
+      required_hours: 400,
+      start_date: '2026-06-01',
+      end_date: null,
+      is_active: true,
+      deleted_at: null,
+      version: 7,
+      created_at: SERVER_TIME,
+      updated_at: SERVER_TIME,
+    };
+    await queries.enqueueSyncMutation(testDb.db, {
+      userId: 1,
+      entityType: 'internship',
+      entityLocalId: 1,
+      entityRemoteId: INTERNSHIP_REMOTE_ID,
+      expectedVersion: 0,
+    });
+    setActiveSyncUser(1);
+
+    await syncNow(1);
+
+    expect(updatedPayloads).toContainEqual({ is_active: false });
+    await expect(queries.countPendingSyncMutations(testDb.db, 1)).resolves.toBe(0);
+    await expect(queries.getInternshipByIdForSync(testDb.db, 1)).resolves.toMatchObject({
+      cloud_version: 1,
+      sync_status: 'synced',
+    });
+    expect(getSyncSnapshot()).toMatchObject({ status: 'synced' });
+  });
+
+  it('keeps a day that collides with an existing cloud day for review instead of retrying forever', async () => {
+    seedAccount(0);
+    duplicateInsertOnce.time_records = {
+      code: '23505',
+      message: 'duplicate key value violates unique constraint "time_records_no_duplicate_idx"',
+    };
+    conflictingCloudRecord = cloudRecord({
+      id: '77777777-7777-4777-8777-777777777777',
+      updated_at: SERVER_TIME,
+    });
+    await queries.enqueueSyncMutation(testDb.db, {
+      userId: 1,
+      entityType: 'time_record',
+      entityLocalId: 1,
+      entityRemoteId: RECORD_REMOTE_ID,
+      expectedVersion: 0,
+    });
+    setActiveSyncUser(1);
+
+    await syncNow(1);
+
+    await expect(queries.countPendingSyncMutations(testDb.db, 1)).resolves.toBe(0);
+    await expect(queries.getTimeRecordByIdForSync(testDb.db, 1)).resolves.toMatchObject({
+      sync_status: 'conflict',
+    });
+    const conflicts = await queries.listOpenSyncConflicts(testDb.db, 1);
+    expect(conflicts).toEqual([
+      expect.objectContaining({
+        entity_type: 'time_record',
+        remote_payload: expect.stringContaining('77777777-7777-4777-8777-777777777777'),
+      }),
+    ]);
+    expect(getSyncSnapshot()).toMatchObject({ conflicts: 1 });
+  });
+
+  it('keeps a cloud-edited placement for review instead of archiving it', async () => {
+    seedAccount(0);
+    testDb.native.prepare(
+      `UPDATE internships
+          SET cloud_version = 0, server_updated_at = NULL, sync_status = 'pending'
+        WHERE id = 1`,
+    ).run();
+    duplicateInsertOnce.internships = {
+      code: '23505',
+      message: 'duplicate key value violates unique constraint "internships_one_active_per_user_idx"',
+    };
+    remoteInternship = {
+      id: INTERNSHIP_REMOTE_ID,
+      user_id: AUTH_ID,
+      company_name: 'Renamed in the cloud',
+      position: 'Intern',
+      required_hours: 400,
+      start_date: '2026-11-01',
+      end_date: null,
+      is_active: true,
+      deleted_at: null,
+      version: 4,
+      created_at: SERVER_TIME,
+      updated_at: SERVER_TIME,
+    };
+    activeCloudInternship = remoteInternship;
+    await queries.enqueueSyncMutation(testDb.db, {
+      userId: 1,
+      entityType: 'internship',
+      entityLocalId: 1,
+      entityRemoteId: INTERNSHIP_REMOTE_ID,
+      expectedVersion: 0,
+    });
+    setActiveSyncUser(1);
+
+    await syncNow(1);
+
+    expect(updatedPayloads).not.toContainEqual({ is_active: false });
+    await expect(queries.countPendingSyncMutations(testDb.db, 1)).resolves.toBe(0);
+    await expect(queries.getInternshipByIdForSync(testDb.db, 1)).resolves.toMatchObject({
+      sync_status: 'conflict',
+    });
+    expect(getSyncSnapshot()).toMatchObject({ conflicts: 1 });
+  });
+
+  it('uses the saved session without an auth network round-trip', async () => {
+    seedAccount(0);
+    jest.mocked(supabase.auth.getUser).mockRejectedValue(new Error('auth network unavailable'));
+    await queries.enqueueSyncMutation(testDb.db, {
+      userId: 1,
+      entityType: 'time_record',
+      entityLocalId: 1,
+      entityRemoteId: RECORD_REMOTE_ID,
+      expectedVersion: 0,
+    });
+    setActiveSyncUser(1);
+
+    await syncNow(1);
+
+    expect(supabase.auth.getUser).not.toHaveBeenCalled();
+    await expect(queries.countPendingSyncMutations(testDb.db, 1)).resolves.toBe(0);
+    await expect(queries.getTimeRecordByIdForSync(testDb.db, 1)).resolves.toMatchObject({
+      sync_status: 'synced',
+    });
+  });
+
+  it('refreshes the auth user when the saved session is nearly expired', async () => {
+    seedAccount(0);
+    jest.mocked(supabase.auth.getSession).mockResolvedValue({
+      data: {
+        session: {
+          user: { id: AUTH_ID },
+          expires_at: Math.floor(Date.now() / 1000) + 10,
+        },
+      },
+      error: null,
+    } as never);
+    setActiveSyncUser(1);
+
+    await syncNow(1);
+
+    expect(supabase.auth.getUser).toHaveBeenCalled();
+  });
+
+  it('keeps waiting on a backed-off placement instead of uploading its day alone', async () => {
+    seedAccount(0);
+    testDb.native.prepare(
+      `UPDATE internships
+          SET cloud_version = 0, server_updated_at = NULL, sync_status = 'pending'
+        WHERE id = 1`,
+    ).run();
+    insertErrorByTable.internships = { code: '08006', message: 'Connection reset' };
+    await queries.enqueueSyncMutation(testDb.db, {
+      userId: 1,
+      entityType: 'internship',
+      entityLocalId: 1,
+      entityRemoteId: INTERNSHIP_REMOTE_ID,
+      expectedVersion: 0,
+    });
+    await queries.enqueueSyncMutation(testDb.db, {
+      userId: 1,
+      entityType: 'time_record',
+      entityLocalId: 1,
+      entityRemoteId: RECORD_REMOTE_ID,
+      expectedVersion: 0,
+    });
+    setActiveSyncUser(1);
+
+    await syncNow(1);
+    await syncNow(1);
+
+    expect(insertedPayloads).toEqual([
+      expect.objectContaining({ company_name: 'Acme' }),
+    ]);
+    const recordQueue = await queries.getSyncQueueItem(testDb.db, 1, 'time_record', 1);
+    expect(recordQueue).toMatchObject({ attempt_count: 0, next_attempt_at: null });
+  });
+
+  it('retries a backed-off day immediately when sync is explicitly forced', async () => {
+    seedAccount(0);
+    await queries.enqueueSyncMutation(testDb.db, {
+      userId: 1,
+      entityType: 'time_record',
+      entityLocalId: 1,
+      entityRemoteId: RECORD_REMOTE_ID,
+      expectedVersion: 0,
+    });
+    const queued = await queries.getSyncQueueItem(testDb.db, 1, 'time_record', 1);
+    await queries.failSyncMutation(
+      testDb.db, queued!.id, 1, 'Temporary outage',
+      new Date(Date.now() + 3_600_000).toISOString(),
+    );
+    setActiveSyncUser(1);
+
+    await syncNow(1, { force: true });
+
+    await expect(queries.countPendingSyncMutations(testDb.db, 1)).resolves.toBe(0);
+    await expect(queries.getTimeRecordByIdForSync(testDb.db, 1)).resolves.toMatchObject({
+      sync_status: 'synced',
+      cloud_version: 1,
+    });
+    expect(getSyncSnapshot()).toMatchObject({ status: 'synced', pendingRecords: 0 });
+  });
+
+  it('does not downgrade a forced retry when automatic sync joins an in-flight pass', async () => {
+    seedAccount(0);
+    await queries.enqueueSyncMutation(testDb.db, {
+      userId: 1,
+      entityType: 'time_record',
+      entityLocalId: 1,
+      entityRemoteId: RECORD_REMOTE_ID,
+      expectedVersion: 0,
+    });
+    const queued = await queries.getSyncQueueItem(testDb.db, 1, 'time_record', 1);
+    await queries.failSyncMutation(
+      testDb.db, queued!.id, 1, 'Temporary outage',
+      new Date(Date.now() + 3_600_000).toISOString(),
+    );
+    let releasePull!: () => void;
+    let pullStarted!: () => void;
+    const started = new Promise<void>((resolve) => { pullStarted = resolve; });
+    const blocked = new Promise<void>((resolve) => { releasePull = resolve; });
+    jest.mocked(supabase.rpc).mockImplementationOnce((async () => {
+      pullStarted();
+      await blocked;
+      return { data: SERVER_TIME, error: null };
+    }) as never);
+    setActiveSyncUser(1);
+    const running = syncNow(1);
+    await started;
+
+    const forced = syncNow(1, { force: true });
+    const automatic = syncNow(1);
+    releasePull();
+    await Promise.all([running, forced, automatic]);
+
+    await expect(queries.countPendingSyncMutations(testDb.db, 1)).resolves.toBe(0);
+    await expect(queries.getTimeRecordByIdForSync(testDb.db, 1)).resolves.toMatchObject({
+      sync_status: 'synced',
+    });
+  });
+
+  it('keeps the upload error visible while a saved day is waiting for its retry', async () => {
+    seedAccount(0);
+    await queries.enqueueSyncMutation(testDb.db, {
+      userId: 1,
+      entityType: 'time_record',
+      entityLocalId: 1,
+      entityRemoteId: RECORD_REMOTE_ID,
+      expectedVersion: 0,
+    });
+    const queued = await queries.getSyncQueueItem(testDb.db, 1, 'time_record', 1);
+    await queries.failSyncMutation(
+      testDb.db,
+      queued!.id,
+      1,
+      'Upload connection was interrupted.',
+      new Date(Date.now() + 3_600_000).toISOString(),
+    );
+    setActiveSyncUser(1);
+
+    await syncNow(1);
+
+    expect(insertedPayloads).toEqual([]);
+    expect(getSyncSnapshot()).toMatchObject({
+      status: 'error',
+      pending: 1,
+      pendingRecords: 1,
+      error: 'Upload connection was interrupted.',
+    });
+    await expect(queries.getTimeRecordByIdForSync(testDb.db, 1)).resolves.toMatchObject({
+      sync_status: 'pending',
+      cloud_version: 0,
+    });
+  });
+
   it('pushes a new record, clears its outbox item, and advances pull cursors', async () => {
     seedAccount(0);
     await queries.enqueueSyncMutation(testDb.db, {
@@ -452,6 +835,29 @@ describe('versioned cloud synchronization', () => {
       sync_status: 'conflict',
     });
     expect(getSyncSnapshot()).toMatchObject({ conflicts: 1 });
+  });
+
+  it('retries a backed-off day during a background wake', async () => {
+    seedAccount(0);
+    await queries.enqueueSyncMutation(testDb.db, {
+      userId: 1,
+      entityType: 'time_record',
+      entityLocalId: 1,
+      entityRemoteId: RECORD_REMOTE_ID,
+      expectedVersion: 0,
+    });
+    const queued = await queries.getSyncQueueItem(testDb.db, 1, 'time_record', 1);
+    await queries.failSyncMutation(
+      testDb.db, queued!.id, 1, 'Temporary outage',
+      new Date(Date.now() + 3_600_000).toISOString(),
+    );
+
+    await syncInBackground(1);
+
+    await expect(queries.countPendingSyncMutations(testDb.db, 1)).resolves.toBe(0);
+    await expect(queries.getTimeRecordByIdForSync(testDb.db, 1)).resolves.toMatchObject({
+      sync_status: 'synced',
+    });
   });
 
   it('runs a background pass without a mounted app and releases the slot', async () => {
