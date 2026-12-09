@@ -72,11 +72,9 @@ npx eas-cli@latest build --platform ios --profile preview
 
 Install a new preview **over** the existing app. An in-place Android update keeps
 the SQLite cache; uninstalling clears it. A day labelled **Not backed up** exists
-only on that phone, so never uninstall while Settings → Cloud backup shows a
-pending change or an error. Settings → Backup file can also save the visible
-profile, placements, and days as a JSON file outside the app; restoring that file
-adds anything missing but never deletes or overwrites a newer entry. Confirm the
-cloud backup is complete before removing the app or moving to another device.
+only on that phone, so wait for the label to clear — uploads retry automatically —
+or tap **Sync now** on the Dashboard before uninstalling. Confirm the Dashboard no
+longer shows a pending day before removing the app or moving to another device.
 
 ## 3. Real-device acceptance matrix
 
@@ -102,7 +100,7 @@ device. Include a low-memory Android device if possible.
 - [ ] Log a day online and confirm the success sheet says it was backed up, then
   confirm the Records label disappears without reopening the app.
 - [ ] Log a day offline and confirm the success sheet says it was not backed up,
-  Settings → Cloud backup lists it, and Sync now clears it after reconnecting.
+  the Dashboard lists it, and Sync now clears it after reconnecting.
 - [ ] Install a preview over the previous build and confirm every local day
   survives the update.
 - [ ] Replace and remove a profile photo offline.
@@ -111,9 +109,6 @@ device. Include a low-memory Android device if possible.
   the changes.
 - [ ] Leave the app closed and charged; confirm a background pass eventually
   uploads a pending day when the device allows background work.
-- [ ] Save a backup file, restore it, and confirm existing days are skipped and
-  missing days appear once.
-- [ ] Restore the same backup again and confirm the day count does not change.
 - [ ] Make conflicting edits on two devices; confirm neither is overwritten and
   both “Keep this device” and “Use cloud version” work.
 - [ ] Delete a placement with records offline; confirm tombstones remove it from

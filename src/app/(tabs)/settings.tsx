@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import {
   Alert,
   Platform,
@@ -18,7 +18,6 @@ import { Button } from '@/components/FormField';
 import { ListRow } from '@/components/ListRow';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { ReminderSettings } from '@/components/ReminderSettings';
-import * as backupService from '@/services/backupService';
 import { formatShortDate } from '@/utils/dateFormatter';
 import { formatHours } from '@/utils/progressCalculator';
 import { contentWidth, fontSize, fontWeight, radius, scaledLine, spacing } from '@/constants/theme';
@@ -46,10 +45,9 @@ const APP_VERSION = Constants.expoConfig?.version ?? 'Unknown';
  * scroll of unrelated cards.
  */
 export default function SettingsScreen() {
-  const { user, internship, deleteAccount, sync, syncNow, refreshSummary } = useApp();
+  const { internship, deleteAccount, sync } = useApp();
   const { colors: c, elevation, mode, preference, setPreference } = useTheme();
   const styles = useMemo(() => createStyles(c), [c]);
-  const [backupBusy, setBackupBusy] = useState<'export' | 'restore' | null>(null);
 
   const confirmDelete = () => {
     Alert.alert(
@@ -62,124 +60,7 @@ export default function SettingsScreen() {
     );
   };
 
-  const backupMessage = (error: unknown): string =>
-    error instanceof Error ? error.message : 'Something went wrong. Please try again.';
-
-  const saveBackup = async () => {
-    if (!user) return;
-    setBackupBusy('export');
-    try {
-      const result = await backupService.saveBackupFile(user.id);
-      if (result.status === 'cancelled') return;
-      Alert.alert(
-        'Backup saved',
-        `${result.fileName}\n\n${result.recordCount} ${
-          result.recordCount === 1 ? 'day' : 'days'
-        } saved. Keep the file somewhere you can reach after reinstalling.`,
-      );
-    } catch (error) {
-      Alert.alert('Backup not saved', backupMessage(error));
-    } finally {
-      setBackupBusy(null);
-    }
-  };
-
-  const restorePickedBackup = async (backup: backupService.ParsedBackup) => {
-    if (!user) return;
-    try {
-      const result = await backupService.restoreBackup(user.id, backup);
-      await refreshSummary();
-      const details = [
-        `${result.recordsAdded} ${result.recordsAdded === 1 ? 'day' : 'days'} added`,
-        `${result.internshipsAdded} ${
-          result.internshipsAdded === 1 ? 'placement' : 'placements'
-        } added`,
-      ];
-      if (result.recordsSkipped > 0) {
-        details.push(
-          `${result.recordsSkipped} already on this device and left alone`,
-        );
-      }
-      if (result.recordsUnmatched > 0) {
-        details.push(
-          `${result.recordsUnmatched} could not be matched to a placement`,
-        );
-      }
-      const added = result.recordsAdded > 0 || result.internshipsAdded > 0;
-      Alert.alert(
-        added ? 'Backup restored' : 'Nothing new to restore',
-        added
-          ? `${details.join('\n')}\n\nRestored days will upload automatically.`
-          : 'Everything in this backup is already on this device.',
-      );
-    } catch (error) {
-      Alert.alert('Backup not restored', backupMessage(error));
-    } finally {
-      setBackupBusy(null);
-    }
-  };
-
-  const chooseBackup = async () => {
-    if (!user) return;
-    setBackupBusy('restore');
-    try {
-      const picked = await backupService.pickBackupFile();
-      if (picked.status === 'cancelled') {
-        setBackupBusy(null);
-        return;
-      }
-
-      const exported = new Intl.DateTimeFormat('en-GB', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-      }).format(new Date(picked.backup.exportedAt));
-      Alert.alert(
-        'Restore this backup?',
-        `${picked.fileName}\n\n${picked.backup.records.length} ${
-          picked.backup.records.length === 1 ? 'day' : 'days'
-        } saved on ${exported}. Days already on this device are skipped; nothing is deleted.`,
-        [
-          {
-            text: 'Cancel',
-            style: 'cancel',
-            onPress: () => setBackupBusy(null),
-          },
-          {
-            text: 'Restore',
-            onPress: () => void restorePickedBackup(picked.backup),
-          },
-        ],
-        {
-          cancelable: true,
-          onDismiss: () => setBackupBusy(null),
-        },
-      );
-    } catch (error) {
-      setBackupBusy(null);
-      Alert.alert('Backup not restored', backupMessage(error));
-    }
-  };
-
   const isDark = mode === 'dark';
-
-  /**
-   * `lastSyncedAt` is a timestamp, not an ISO date. `formatShortDate` parses
-   * `YYYY-MM-DD` by splitting on `-`, so a full timestamp would produce an
-   * invalid day. `Intl` handles the instant directly.
-   */
-  const lastSync = sync.lastSyncedAt
-    ? `${new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short' }).format(
-        new Date(sync.lastSyncedAt),
-      )}, ${new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(
-        new Date(sync.lastSyncedAt),
-      )}`
-    : 'Not yet';
-
-  // `pending` counts every outbox row, profile and avatar included. A student
-  // deciding whether it is safe to uninstall needs the day count on its own, so
-  // the two are shown separately instead of one combined "changes" number.
-  const otherChanges = Math.max(0, sync.pending - sync.pendingRecords);
 
   return (
     <View style={styles.flex}>
@@ -276,78 +157,6 @@ export default function SettingsScreen() {
         </View>
 
         <View style={[styles.card, elevation.sm]}>
-          <Text style={styles.cardTitle}>Cloud backup</Text>
-          <Text style={styles.muted}>
-            Days upload automatically while you are signed in. Use Sync now only when a change is
-            still waiting.
-          </Text>
-          <View style={styles.backupRow}>
-            <Text style={styles.backupLabel}>Last sync</Text>
-            <Text style={styles.backupValue}>{lastSync}</Text>
-          </View>
-          <View style={styles.backupRow}>
-            <Text style={styles.backupLabel}>Days not backed up</Text>
-            <Text style={styles.backupValue}>
-              {sync.pendingRecords === 0
-                ? 'None'
-                : `${sync.pendingRecords} ${sync.pendingRecords === 1 ? 'day' : 'days'}`}
-            </Text>
-          </View>
-          {otherChanges > 0 ? (
-            <View style={styles.backupRow}>
-              <Text style={styles.backupLabel}>Other changes</Text>
-              <Text style={styles.backupValue}>
-                {otherChanges} {otherChanges === 1 ? 'change' : 'changes'}
-              </Text>
-            </View>
-          ) : null}
-          {sync.error ? (
-            <View style={styles.errorBox}>
-              <Text style={styles.errorLabel}>Last error</Text>
-              <Text style={styles.errorText}>{sync.error}</Text>
-            </View>
-          ) : null}
-          {sync.sessionExpired ? (
-            <Text style={styles.muted}>
-              Your session expired. Sign out from Profile, then sign in again to back up your
-              changes.
-            </Text>
-          ) : null}
-          <Button
-            label={sync.status === 'syncing' ? 'Backing up...' : 'Sync now'}
-            onPress={() => void syncNow()}
-            variant="secondary"
-            loading={sync.status === 'syncing'}
-            disabled={sync.status === 'syncing' || sync.sessionExpired}
-            fullWidth
-          />
-        </View>
-
-        <View style={[styles.card, elevation.sm]}>
-          <Text style={styles.cardTitle}>Backup file</Text>
-          <Text style={styles.muted}>
-            Save your OJT details and days as a JSON file you can keep outside the app. Restoring
-            only adds missing days; it never deletes or overwrites a newer entry.
-          </Text>
-          <Button
-            label={backupBusy === 'export' ? 'Saving...' : 'Save backup file'}
-            onPress={() => void saveBackup()}
-            variant="secondary"
-            loading={backupBusy === 'export'}
-            disabled={backupBusy !== null || !user}
-            fullWidth
-          />
-          <Button
-            label={backupBusy === 'restore' ? 'Restoring...' : 'Restore from backup'}
-            onPress={() => void chooseBackup()}
-            variant="secondary"
-            loading={backupBusy === 'restore'}
-            disabled={backupBusy !== null || !user}
-            fullWidth
-          />
-        </View>
-
-        <View style={[styles.card, elevation.sm]}>
           <Text style={styles.cardTitle}>Account</Text>
           {sync.conflicts > 0 ? (
             <>
@@ -440,36 +249,5 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       fontSize: fontSize.sm,
       fontWeight: fontWeight.medium,
       color: c.primary,
-    },
-
-    backupRow: {
-      flexDirection: 'row',
-      alignItems: 'baseline',
-      justifyContent: 'space-between',
-      gap: spacing.md,
-    },
-    backupLabel: { flex: 1, fontSize: fontSize.sm, color: c.textMuted },
-    backupValue: {
-      fontSize: fontSize.sm,
-      fontWeight: fontWeight.medium,
-      color: c.text,
-      flexShrink: 1,
-      textAlign: 'right',
-    },
-    errorBox: {
-      padding: spacing.md,
-      gap: spacing.xs,
-      borderRadius: radius.md,
-      backgroundColor: c.dangerSoft,
-    },
-    errorLabel: {
-      fontSize: fontSize.xs,
-      fontWeight: fontWeight.semibold,
-      color: c.danger,
-    },
-    errorText: {
-      fontSize: fontSize.sm,
-      color: c.danger,
-      lineHeight: scaledLine(fontSize.sm, 1.45),
     },
   });

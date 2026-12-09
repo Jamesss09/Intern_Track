@@ -837,6 +837,29 @@ describe('versioned cloud synchronization', () => {
     expect(getSyncSnapshot()).toMatchObject({ conflicts: 1 });
   });
 
+  it('refreshes an open list when the upload lands but the pull fails', async () => {
+    seedAccount(0);
+    await queries.enqueueSyncMutation(testDb.db, {
+      userId: 1,
+      entityType: 'time_record',
+      entityLocalId: 1,
+      entityRemoteId: RECORD_REMOTE_ID,
+      expectedVersion: 0,
+    });
+    setActiveSyncUser(1);
+    jest.mocked(supabase.rpc).mockResolvedValue({
+      data: null,
+      error: { message: 'Could not read the cloud synchronization clock.' },
+    } as never);
+
+    await syncNow(1);
+
+    await expect(queries.getTimeRecordByIdForSync(testDb.db, 1)).resolves.toMatchObject({
+      sync_status: 'synced',
+    });
+    expect(getSyncSnapshot().lastSyncedAt).not.toBeNull();
+  });
+
   it('retries a backed-off day during a background wake', async () => {
     seedAccount(0);
     await queries.enqueueSyncMutation(testDb.db, {

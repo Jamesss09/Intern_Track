@@ -326,7 +326,7 @@ export default function AddRecordScreen() {
           ? 'Backed up to your account.'
           : backup.state === 'conflict'
             ? 'Saved on this device. Open Settings and review the account version to finish backing it up.'
-            : 'Saved on this device - not backed up yet. Open Settings to retry or see what went wrong.';
+            : 'Saved on this device - not backed up yet. It will retry automatically, and Sync now on the Dashboard retries immediately.';
 
       confirmSuccess({
         title: isEdit ? 'Changes saved' : 'Day logged',

@@ -534,6 +534,13 @@ const retryAt = (attemptCount: number) => {
   return new Date(Date.now() + delaySeconds * 1000).toISOString();
 };
 
+interface PushOutcome {
+  /** The first failure, kept so the caller can report an honest status. */
+  error: unknown | null;
+  /** Mutations the cloud acknowledged in this pass. */
+  uploaded: number;
+}
+
 /**
  * Send every ready mutation, and stop only when the user changes underneath us.
  *
@@ -542,12 +549,16 @@ const retryAt = (attemptCount: number) => {
  * sync failure and kept every saved day off the device. Failures are recorded
  * and retried by the outbox on their own schedule; the first one is returned so
  * the caller can still report an honest status.
+ *
+ * `uploaded` counts acknowledgements so a caller whose pull half failed can
+ * still tell open screens that local rows changed — otherwise a day labeled
+ * "Not backed up" stays stale until the app is reopened.
  */
 const push = async (
   user: User,
   expectedGeneration: number,
   ignoreBackoff = false,
-): Promise<unknown | null> => {
+): Promise<PushOutcome> => {
   const db = await getDatabase();
   const items = await queries.listReadySyncMutations(
     db,
@@ -557,10 +568,11 @@ const push = async (
     ignoreBackoff,
   );
   let firstError: unknown = null;
+  let uploaded = 0;
   const failedInternshipIds = new Set<number>();
 
   for (const item of items) {
-    if (!isCurrent(user.id, expectedGeneration)) return firstError;
+    if (!isCurrent(user.id, expectedGeneration)) return { error: firstError, uploaded };
     try {
       const local = await readLocalEntity(item);
       if (!local) {
@@ -583,6 +595,7 @@ const push = async (
       } else {
         await pushVersionedItem(item, local, user.auth_user_id!);
       }
+      uploaded += 1;
     } catch (error) {
       firstError ??= error;
       if (item.entity_type === 'internship') failedInternshipIds.add(item.entity_local_id);
@@ -596,7 +609,7 @@ const push = async (
     }
   }
 
-  return firstError;
+  return { error: firstError, uploaded };
 };
 
 const initializeLegacyBaseline = async (user: User): Promise<User> => {
@@ -920,9 +933,12 @@ const performSync = async (
   }
 
   publish({ status: 'syncing', ...counts, error: null, sessionExpired: false });
+  let uploaded = 0;
   try {
     const user = await ensureInitialOutbox(local);
-    const pushError = await push(user, expectedGeneration, options.force);
+    const pushed = await push(user, expectedGeneration, options.force);
+    uploaded = pushed.uploaded;
+    const pushError = pushed.error;
     if (!isCurrent(userId, expectedGeneration)) return;
 
     const pulled = await pull(user, expectedGeneration);
@@ -935,7 +951,9 @@ const performSync = async (
         const collapsed = await collapseExactDuplicateDays(userId);
         if (collapsed > 0 && isCurrent(userId, expectedGeneration)) {
           // These tombstones were queued after the push pass that just ran.
-          cleanupError = await push(user, expectedGeneration, options.force);
+          const cleanup = await push(user, expectedGeneration, options.force);
+          cleanupError = cleanup.error;
+          uploaded += cleanup.uploaded;
         }
       } catch (error) {
         dedupeError = error;
@@ -952,10 +970,10 @@ const performSync = async (
       status: error ? 'error' : 'synced',
       ...counts,
       error: typeof error === 'string' ? error : error ? messageOf(error) : null,
-      // A completed pull is what the dashboard and Records reload on. It stays
-      // true even if an unrelated upload failed, so a stuck avatar cannot leave
-      // the app in "Restoring your saved days..." forever.
-      lastSyncedAt: pulled.recordsRestored
+      // Open screens reload on this value. It advances when a day is restored
+      // *or* when this pass uploaded one, because a successful push followed by
+      // a failed pull still cleared the local "Not backed up" label.
+      lastSyncedAt: pulled.recordsRestored || uploaded > 0
         ? new Date().toISOString()
         : snapshot.lastSyncedAt,
       sessionExpired: false,
@@ -966,6 +984,7 @@ const performSync = async (
       status: 'error',
       ...(await refreshCounts(userId)),
       error: messageOf(error),
+      lastSyncedAt: uploaded > 0 ? new Date().toISOString() : snapshot.lastSyncedAt,
       sessionExpired: false,
     });
   }

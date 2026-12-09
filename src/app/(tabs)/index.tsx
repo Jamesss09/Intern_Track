@@ -174,7 +174,7 @@ export default function DashboardScreen() {
                     ? `${sync.pendingRecords} ${sync.pendingRecords === 1 ? 'logged day is' : 'logged days are'} not backed up yet.`
                     : otherChanges > 0
                       ? `${otherChanges} ${otherChanges === 1 ? 'other change is' : 'other changes are'} still backing up.`
-                      : 'Sync needs attention. Open Settings for details.'}
+                      : 'Some changes could not be backed up yet.'}
           </Text>
           {!restoring && !backingUp ? (
             <Text
