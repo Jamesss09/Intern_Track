@@ -186,8 +186,14 @@ device. Include a low-memory Android device if possible.
 - Settings → About now shows the native build number (`2.1.2 (17)`), so a
   tester can distinguish preview builds that share a version name.
 - Checks at build time: TypeScript, Expo lint, and all 439 Jest tests passed.
-- [EAS build](https://expo.dev/accounts/jeymzzz/projects/interntrack/builds/cc383dda-1218-4a7a-8e93-3ec556bc3f31).
-- Artifact size and SHA-256: TBD after download.
+- [EAS build](https://expo.dev/accounts/jeymzzz/projects/interntrack/builds/cc383dda-1218-4a7a-8e93-3ec556bc3f31)
+  / [Android APK](https://expo.dev/artifacts/eas/ZynkkYoDASdOh6Hlz0dZpMfZVHBoGecjj9C4LatCMpU.apk).
+- Artifact size `105,289,949` bytes. SHA-256
+  `051b6f8be0beb4b4a2a0606c6742cd48983ad4a81f18557714bdf7e48106a547`.
+  Package `com.interntrack.app`, version `2.1.2` (`17`), `minSdkVersion 24`,
+  `targetSdkVersion 36`; certificate SHA-256
+  `b4f41b2d65c73e847bf140a5cf32c5a0971b90e21b2c989f4d3030e47e68b500`,
+  matching build 16 and allowing an in-place update.
 
 ### Startup hotfix — 7 December 2026
 
