@@ -1,7 +1,7 @@
 // Final APK download URL. Every [data-download] link on the page uses this.
 // Keep the fallback href values in index.html in sync for visitors without JS.
 const DOWNLOAD_URL =
-  'https://www.mediafire.com/file/octlbgate3nu8bg/InternTrack.apk/file';
+  'https://www.mediafire.com/file/l3ml8tyaajyaxkj/Intern_Track.apk/file';
 
 const downloadLinks = document.querySelectorAll('[data-download]');
 if (DOWNLOAD_URL) {

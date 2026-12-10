@@ -171,6 +171,24 @@ device. Include a low-memory Android device if possible.
 
 ## 5. Pilot release notes
 
+### Preview build 17 — 10 December 2026
+
+- App version `2.1.2`, native `versionCode 17`, source commit `30fd8ed`.
+  Package remains `com.interntrack.app`; the signing key is unchanged, so this
+  installs over build 16 without uninstalling.
+- Hardens the activity calendar at large font and display sizes: day and
+  weekday labels use fixed, unscaled sizes and no longer set `numberOfLines`,
+  which removes the Android ellipsis path for two-digit dates.
+- Both AM and PM fields now offer a clear action (`Clear AM session` /
+  `Clear PM session`), so a morning-only or afternoon-only day can be logged
+  without editing the stored values directly. The calculator, validation,
+  progress totals, and printed TMC layout are unchanged.
+- Settings → About now shows the native build number (`2.1.2 (17)`), so a
+  tester can distinguish preview builds that share a version name.
+- Checks at build time: TypeScript, Expo lint, and all 439 Jest tests passed.
+- [EAS build](https://expo.dev/accounts/jeymzzz/projects/interntrack/builds/cc383dda-1218-4a7a-8e93-3ec556bc3f31).
+- Artifact size and SHA-256: TBD after download.
+
 ### Startup hotfix — 7 December 2026
 
 - App version `2.1.1`; EAS assigns the next Android version code.
