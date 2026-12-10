@@ -1,7 +1,7 @@
-// Final APK download URL. Paste the MediaFire share link here after uploading
-// build 16; every [data-download] link on the page will use it. Leave empty to
-// fall back to the EAS build page links in index.html.
-const DOWNLOAD_URL = '';
+// Final APK download URL. Every [data-download] link on the page uses this.
+// Keep the fallback href values in index.html in sync for visitors without JS.
+const DOWNLOAD_URL =
+  'https://www.mediafire.com/file/octlbgate3nu8bg/InternTrack.apk/file';
 
 const downloadLinks = document.querySelectorAll('[data-download]');
 if (DOWNLOAD_URL) {
