@@ -4,7 +4,8 @@ import type { User } from '@/types';
 import { getDatabase, withDatabaseTransaction } from '@/database/database';
 import * as queries from '@/database/queries';
 import { readStoredAuthUserId, supabase } from '@/lib/supabase';
-import { verifyPassword } from '@/utils/passwordHasher';
+import { hashPassword, needsRehash, verifyPassword } from '@/utils/passwordHasher';
+import { purgeLocalAccountFiles } from '@/services/localDataService';
 import {
   AUTH_ERRORS,
   completeAuthRedirect,
@@ -34,6 +35,7 @@ jest.mock('@/database/queries', () => ({
   linkUserToAuth: jest.fn(),
   recordFailedAttempt: jest.fn(),
   savePendingAuthClaim: jest.fn(),
+  updateUserPasswordHash: jest.fn(),
 }));
 jest.mock('@/lib/supabase', () => ({
   readStoredAuthUserId: jest.fn(),
@@ -54,7 +56,10 @@ jest.mock('@/lib/supabase', () => ({
   },
 }));
 jest.mock('expo-network', () => ({ getNetworkStateAsync: jest.fn() }));
+jest.mock('@/services/localDataService', () => ({ purgeLocalAccountFiles: jest.fn() }));
 jest.mock('@/utils/passwordHasher', () => ({
+  hashPassword: jest.fn(),
+  needsRehash: jest.fn(),
   verifyPassword: jest.fn(),
 }));
 
@@ -225,6 +230,36 @@ describe('legacy account linking', () => {
     expect(queries.savePendingAuthClaim).not.toHaveBeenCalled();
   });
 
+  it('upgrades an old password hash after a successful legacy sign-in', async () => {
+    const legacy = user();
+    jest.mocked(queries.getUserByEmail).mockResolvedValue(legacy);
+    jest.mocked(verifyPassword).mockResolvedValue(true);
+    jest.mocked(needsRehash).mockReturnValue(true);
+    jest.mocked(hashPassword).mockResolvedValue('pbkdf2-sha256$100000$new$hash');
+    jest.mocked(queries.updateUserPasswordHash).mockResolvedValue({} as never);
+    jest.mocked(queries.getUserByAuthUserId).mockResolvedValue(null);
+    jest.mocked(supabase.auth.signInWithPassword).mockResolvedValue({
+      data: { user: authUser(), session: { user: authUser() } },
+      error: null,
+    } as never);
+    jest.mocked(queries.getPendingAuthClaimByEmail).mockResolvedValue({
+      user_id: legacy.id,
+      email: legacy.email,
+      created_at: '2026-11-30T00:00:00.000Z',
+      expires_at: '2026-12-01T00:00:00.000Z',
+    });
+    jest.mocked(queries.linkUserToAuth).mockResolvedValue({ changes: 1, lastInsertRowId: 0 });
+    jest.mocked(queries.getUserById).mockResolvedValue(user({ auth_user_id: authUser().id }));
+
+    await expect(login(legacy.email, 'Password1')).resolves.toMatchObject({ status: 'authenticated' });
+
+    expect(queries.updateUserPasswordHash).toHaveBeenCalledWith(
+      db,
+      legacy.id,
+      'pbkdf2-sha256$100000$new$hash',
+    );
+  });
+
   it('links exactly once after local and Supabase proofs both succeed', async () => {
     const legacy = user();
     const linked = user({
@@ -277,6 +312,39 @@ describe('legacy account linking', () => {
       ),
     ).rejects.toThrow(AUTH_ERRORS.legacyLinkRequired);
     expect(queries.linkUserToAuth).not.toHaveBeenCalled();
+  });
+});
+
+describe('cloud sign-in lockout', () => {
+  const linked = user({ auth_user_id: authUser().id, password_hash: '' });
+
+  it('counts a failed cloud password toward the same local backoff', async () => {
+    jest.mocked(queries.getUserByEmail).mockResolvedValue(linked);
+    jest.mocked(queries.getAuthAttemptState).mockResolvedValue({
+      failed_count: 4,
+      last_failure_at: null,
+      locked_until: null,
+    });
+    jest.mocked(queries.recordFailedAttempt).mockResolvedValue({} as never);
+    jest.mocked(supabase.auth.signInWithPassword).mockResolvedValue({
+      data: { user: null, session: null },
+      error: new AuthApiError('Invalid credentials', 400, 'invalid_credentials'),
+    } as never);
+
+    await expect(login(linked.email, 'wrong')).rejects.toThrow(/too many attempts/i);
+    expect(queries.recordFailedAttempt).toHaveBeenCalledWith(db, 30);
+  });
+
+  it('refuses before contacting Supabase while a lockout is active', async () => {
+    jest.mocked(queries.getUserByEmail).mockResolvedValue(linked);
+    jest.mocked(queries.getAuthAttemptState).mockResolvedValue({
+      failed_count: 5,
+      last_failure_at: null,
+      locked_until: new Date(Date.now() + 60_000).toISOString(),
+    });
+
+    await expect(login(linked.email, 'wrong')).rejects.toThrow(/too many attempts/i);
+    expect(supabase.auth.signInWithPassword).not.toHaveBeenCalled();
   });
 });
 
@@ -349,21 +417,40 @@ describe('session and deep-link handling', () => {
     await expect(logout()).rejects.toThrow(AUTH_ERRORS.offlineAuth);
   });
 
+  it('refuses to delete without re-proving the password', async () => {
+    const linked = user({ auth_user_id: authUser().id, password_hash: '' });
+    jest.mocked(queries.getUserById).mockResolvedValue(linked);
+    jest.mocked(supabase.auth.signInWithPassword).mockResolvedValue({
+      data: { user: null, session: null },
+      error: new AuthApiError('Invalid credentials', 400, 'invalid_credentials'),
+    } as never);
+
+    await expect(deleteAccount(1, 'wrong')).rejects.toThrow(AUTH_ERRORS.currentPasswordWrong);
+    expect(supabase.storage.from).not.toHaveBeenCalled();
+    expect(supabase.rpc).not.toHaveBeenCalled();
+    expect(queries.deleteUser).not.toHaveBeenCalled();
+  });
+
   it('deletes only through the argument-free owner RPC before clearing SQLite', async () => {
     const linked = user({ auth_user_id: authUser().id, password_hash: '' });
     jest.mocked(queries.getUserById).mockResolvedValue(linked);
+    jest.mocked(supabase.auth.signInWithPassword).mockResolvedValue({
+      data: { user: authUser(), session: null },
+      error: null,
+    } as never);
     const remove = jest.fn().mockResolvedValue({ data: [], error: null });
     jest.mocked(supabase.storage.from).mockReturnValue({ remove } as never);
     jest.mocked(supabase.rpc).mockResolvedValue({ data: null, error: null } as never);
     jest.mocked(queries.deleteUser).mockResolvedValue({} as never);
     jest.mocked(supabase.auth.signOut).mockResolvedValue({ error: null });
 
-    await deleteAccount(1);
+    await deleteAccount(1, 'Password1');
 
     expect(supabase.storage.from).toHaveBeenCalledWith('interntrack-avatars');
     expect(remove).toHaveBeenCalledWith([`${linked.auth_user_id}/avatar.jpg`]);
     expect(supabase.rpc).toHaveBeenCalledWith('delete_own_account');
     expect(supabase.rpc).toHaveBeenCalledTimes(1);
+    expect(purgeLocalAccountFiles).toHaveBeenCalledWith(1, linked.avatar_path);
     expect(queries.deleteUser).toHaveBeenCalledWith(db, 1);
     expect(supabase.auth.signOut).toHaveBeenCalledWith({ scope: 'local' });
   });
@@ -371,6 +458,10 @@ describe('session and deep-link handling', () => {
   it('keeps the account when its private avatar cannot be removed safely', async () => {
     const linked = user({ auth_user_id: authUser().id, password_hash: '' });
     jest.mocked(queries.getUserById).mockResolvedValue(linked);
+    jest.mocked(supabase.auth.signInWithPassword).mockResolvedValue({
+      data: { user: authUser(), session: null },
+      error: null,
+    } as never);
     jest.mocked(supabase.storage.from).mockReturnValue({
       remove: jest.fn().mockResolvedValue({
         data: null,
@@ -378,11 +469,36 @@ describe('session and deep-link handling', () => {
       }),
     } as never);
 
-    await expect(deleteAccount(1)).rejects.toThrow(
+    await expect(deleteAccount(1, 'Password1')).rejects.toThrow(
       'Could not remove your cloud profile photo',
     );
     expect(supabase.rpc).not.toHaveBeenCalled();
     expect(queries.deleteUser).not.toHaveBeenCalled();
+  });
+
+  it('does not render a raw error_description from a deep link', async () => {
+    await expect(
+      completeAuthRedirect(
+        'interntrack://auth/callback?error=access_denied&error_description=Your%20account%20is%20locked.%20Call%20555-0100.',
+      ),
+    ).rejects.toThrow(/expired or was already used/i);
+
+    await expect(
+      completeAuthRedirect(
+        'interntrack://auth/callback?error=access_denied&error_description=Your%20account%20is%20locked.%20Call%20555-0100.',
+      ),
+    ).rejects.not.toThrow(/Call 555/);
+  });
+
+  it('ignores a code delivered by a link that is not one of our redirects', async () => {
+    await expect(
+      completeAuthRedirect('https://attacker.example/auth/callback?code=attacker-code'),
+    ).rejects.toThrow(/invalid/i);
+    await expect(
+      completeAuthRedirect('interntrack://somewhere-else?code=attacker-code'),
+    ).rejects.toThrow(/invalid/i);
+
+    expect(supabase.auth.exchangeCodeForSession).not.toHaveBeenCalled();
   });
 
   it('exchanges the callback code with its matching PKCE flow', async () => {

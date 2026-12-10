@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 import { useFocusEffect, router, useLocalSearchParams } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -29,7 +29,7 @@ import {
   TimeCalculationError,
   computeDayMinutes,
   daySpan,
-  formatDuration,
+  formatDurationHuman,
   SESSION_KEYS,
   type DaySessions,
 } from '@/utils/timeCalculator';
@@ -75,7 +75,10 @@ const schema = z
           /^\d+\s*(h|hr|hrs|hour|hours)?\s*\d*\s*(m|min|mins|minute|minutes)?$/i.test(v),
         'Use minutes (60) or hours (1h 30)',
       ),
-    notes: z.string().optional(),
+    notes: z
+      .string()
+      .max(4000, 'Keep the activity under 4,000 characters')
+      .optional(),
   })
   .superRefine((values, ctx) => {
     /**
@@ -359,14 +362,30 @@ export default function AddRecordScreen() {
         text: 'Delete',
         style: 'destructive',
         onPress: () => {
-          void timeRecordService
-            .deleteRecord(recordId)
-            .then(refreshSummary)
-            .then(() => router.back());
+          // A silent `router.back()` leaves the student unsure whether the tap
+          // registered, and an unhandled rejection leaves them stuck on a form
+          // for a row that still exists. Both now say what happened.
+          void (async () => {
+            try {
+              await timeRecordService.deleteRecord(recordId);
+              await refreshSummary().catch(() => undefined);
+              confirmSuccess({
+                title: 'Day deleted',
+                message: 'That day is no longer in your records.',
+                icon: 'trash-outline',
+                onDone: () => router.back(),
+              });
+            } catch {
+              Alert.alert(
+                'Could not delete this day',
+                'Check your connection and try again.',
+              );
+            }
+          })();
         },
       },
     ]);
-  }, [isEdit, recordId, refreshSummary]);
+  }, [confirmSuccess, isEdit, recordId, refreshSummary]);
 
   if (!internship) {
     return (
@@ -415,7 +434,7 @@ export default function AddRecordScreen() {
           </View>
 
           <Text style={[styles.previewValue, preview === null && styles.previewInvalid]}>
-            {preview === null ? '-' : `${formatDuration(preview)} hrs`}
+            {preview === null ? '-' : formatDurationHuman(preview)}
           </Text>
 
           {spanLabel ? <Text style={styles.previewSpan}>{spanLabel}</Text> : null}
@@ -571,7 +590,7 @@ export default function AddRecordScreen() {
           />
           <Button label="Cancel" onPress={() => router.back()} variant="secondary" fullWidth />
           {isEdit ? (
-            <Button label="Delete This Day" onPress={onDelete} variant="danger" fullWidth />
+            <Button label="Delete this day" onPress={onDelete} variant="danger" fullWidth />
           ) : null}
         </View>
       </ScrollView>

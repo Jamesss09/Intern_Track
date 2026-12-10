@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Link, useFocusEffect } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useApp } from '@/hooks/useApp';
 import { useTheme } from '@/hooks/useTheme';
 import { Button } from '@/components/FormField';
 import { EmptyState } from '@/components/EmptyState';
-import { ListRow } from '@/components/ListRow';
 import { LoadingSkeleton } from '@/components/LoadingSkeleton';
 import { ActivityCalendar } from '@/components/ActivityCalendar';
 import { ProgressBar } from '@/components/ProgressBar';
@@ -15,7 +14,7 @@ import { StatCard } from '@/components/StatCard';
 import * as timeRecordService from '@/services/timeRecordService';
 import type { DailyTotal } from '@/services/timeRecordService';
 import type { TimeRecord } from '@/types';
-import { formatHours } from '@/utils/progressCalculator';
+import { formatHoursHuman } from '@/utils/progressCalculator';
 import { formatDateWithWeekday, shiftIso, todayIso } from '@/utils/dateFormatter';
 import { contentWidth, fontSize, fontWeight, radius, scaledLine, spacing, NUMERIC } from '@/constants/theme';
 
@@ -104,7 +103,7 @@ export default function ProgressScreen() {
             message="Set up your OJT and log some days to see your progress."
             action={
               <Link href="/internship-setup" asChild>
-                <Button label="Add OJT Details" onPress={() => {}} />
+                <Button label="Add OJT details" onPress={() => {}} />
               </Link>
             }
           />
@@ -147,24 +146,33 @@ export default function ProgressScreen() {
         }
       >
         {/*
-          Deliberately compact. The Dashboard already carries the headline figure
-          in a hero card, and repeating that at full size here would give the app
-          two competing "your progress" screens. This one answers *how*, not
-          *how much*.
+          The Dashboard answers "how much is left"; this screen answers "how am
+          I pacing". The percentage and the completed/required pair lead here,
+          and the stat cards below carry the streak, the average, and the
+          calendar that explain the number.
         */}
         <View style={[styles.card, elevation.sm]}>
-          <View style={styles.cardHeader}>
-            <Text style={styles.cardTitle}>Hours completed</Text>
-            <Text style={[styles.percentPill, summary.isComplete && styles.percentPillDone]}>
+          <Text style={styles.kicker}>OJT progress</Text>
+          <View style={styles.progressLead}>
+            <Text style={[styles.percentDisplay, summary.isComplete && styles.percentDone]}>
               {summary.percent.toFixed(0)}%
             </Text>
+            <View style={styles.progressCount}>
+              <Text style={styles.progressCompleted}>
+                {formatHoursHuman(summary.completed)}
+              </Text>
+              <Text style={styles.progressOf}>
+                {`of ${formatHoursHuman(summary.required)}`}
+              </Text>
+            </View>
           </View>
 
           <ProgressBar progress={summary.percent} height={12} showLabel={false} />
 
           <Text style={styles.ledger}>
-            <Text style={styles.ledgerStrong}>{formatHours(summary.completed)}</Text>
-            {` of ${formatHours(summary.required)} hrs · ${formatHours(summary.remaining)} to go`}
+            {summary.isComplete
+              ? 'All required hours are complete.'
+              : `${formatHoursHuman(summary.remaining)} left to complete your OJT.`}
           </Text>
         </View>
 
@@ -185,7 +193,7 @@ export default function ProgressScreen() {
           <StatCard label="Days logged" value={String(summary.dayCount)} />
           <StatCard
             label="Average per day"
-            value={formatHours(average)}
+            value={formatHoursHuman(average)}
             hint={daily.length ? 'Across days logged' : undefined}
           />
           <StatCard
@@ -195,7 +203,7 @@ export default function ProgressScreen() {
           />
           <StatCard
             label="Best day"
-            value={daily.length ? formatHours(best) : '—'}
+            value={daily.length ? formatHoursHuman(best) : '—'}
             hint={daily.length ? 'Your longest single day' : undefined}
           />
         </View>
@@ -203,14 +211,6 @@ export default function ProgressScreen() {
         <View style={[styles.card, elevation.sm]}>
           <Text style={styles.cardTitle}>Activity calendar</Text>
           <ActivityCalendar days={daily} records={records} />
-        </View>
-
-        <View style={[styles.card, styles.goalCard, elevation.sm]}>
-          <ListRow
-            icon="flag-outline"
-            label="Goal"
-            value={`${formatHours(summary.required)} hours`}
-          />
         </View>
 
         <View style={[styles.card, elevation.sm]}>
@@ -228,10 +228,10 @@ export default function ProgressScreen() {
               <View
                 key={day.date}
                 style={[styles.row, i > 0 && styles.rowDivided]}
-                accessibilityLabel={`${formatDateWithWeekday(day.date)}, ${formatHours(day.total_hours)} hours`}
+                accessibilityLabel={`${formatDateWithWeekday(day.date)}, ${formatHoursHuman(day.total_hours)}`}
               >
                 <Text style={styles.rowDate}>{formatDateWithWeekday(day.date)}</Text>
-                <Text style={styles.rowHours}>{formatHours(day.total_hours)}</Text>
+                <Text style={styles.rowHours}>{formatHoursHuman(day.total_hours)}</Text>
               </View>
             ))
           )}
@@ -278,32 +278,40 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       color: c.textMuted,
     },
 
-    percentPill: {
-      ...NUMERIC,
-      fontSize: fontSize.sm,
-      fontWeight: fontWeight.bold,
-      color: c.primaryOnSoft,
-      backgroundColor: c.primarySoft,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.xs,
-      borderRadius: radius.pill,
-      overflow: 'hidden',
-    },
-    percentPillDone: {
-      color: c.success,
-      backgroundColor: c.successSoft,
-    },
-
-    ledger: {
-      fontSize: fontSize.md,
+    kicker: {
+      fontSize: fontSize.xs,
+      fontWeight: fontWeight.semibold,
       color: c.textMuted,
-      lineHeight: scaledLine(fontSize.md, 1.4),
+      letterSpacing: 0.6,
+      textTransform: 'uppercase',
     },
-    ledgerStrong: {
+    progressLead: {
+      flexDirection: 'row',
+      alignItems: 'flex-end',
+      justifyContent: 'space-between',
+      gap: spacing.md,
+    },
+    percentDisplay: {
+      ...NUMERIC,
+      fontSize: fontSize.display,
+      fontWeight: fontWeight.bold,
+      color: c.text,
+      lineHeight: scaledLine(fontSize.display, 1.05),
+    },
+    percentDone: { color: c.success },
+    progressCount: { alignItems: 'flex-end', gap: 2, paddingBottom: spacing.xs },
+    progressCompleted: {
       ...NUMERIC,
       fontSize: fontSize.lg,
       fontWeight: fontWeight.bold,
-      color: c.accent,
+      color: c.primary,
+    },
+    progressOf: { fontSize: fontSize.sm, color: c.textMuted },
+
+    ledger: {
+      fontSize: fontSize.sm,
+      color: c.textMuted,
+      lineHeight: scaledLine(fontSize.sm, 1.45),
     },
 
     complete: {
@@ -331,8 +339,6 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
     },
 
     grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md },
-
-    goalCard: { paddingVertical: spacing.xs },
 
     row: {
       flexDirection: 'row',

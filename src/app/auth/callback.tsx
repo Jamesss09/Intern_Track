@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
+import { Button } from '@/components/FormField';
 import { useApp } from '@/hooks/useApp';
 import { useTheme } from '@/hooks/useTheme';
 import * as authService from '@/services/authService';
@@ -41,7 +42,22 @@ export default function AuthCallbackScreen() {
           <Text style={styles.error} accessibilityLiveRegion="polite">
             {error}
           </Text>
-          <Text style={styles.caption}>Return to InternTrack and request a new email.</Text>
+          <Text style={styles.caption}>
+            Sign in again, or request a new link from Forgot password.
+          </Text>
+          <View style={styles.actions}>
+            <Button
+              label="Back to sign in"
+              onPress={() => router.replace('/(auth)/login')}
+              fullWidth
+            />
+            <Button
+              label="Send a new link"
+              onPress={() => router.replace('/(auth)/forgot-password')}
+              variant="secondary"
+              fullWidth
+            />
+          </View>
         </>
       ) : (
         <>
@@ -72,5 +88,12 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       fontSize: fontSize.sm,
       lineHeight: scaledLine(fontSize.sm, 1.5),
       textAlign: 'center',
+    },
+    actions: {
+      alignSelf: 'stretch',
+      gap: spacing.sm,
+      marginTop: spacing.sm,
+      width: '100%',
+      maxWidth: 360,
     },
   });

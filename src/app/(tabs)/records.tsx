@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, RefreshControl, SectionList, StyleSheet, Text, View } from 'react-native';
 import { Link, router, useIsFocused } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useApp } from '@/hooks/useApp';
 import { useTheme } from '@/hooks/useTheme';
 import { BottomSheet } from '@/components/BottomSheet';
@@ -12,11 +12,13 @@ import { HeaderAction, ScreenHeader } from '@/components/ScreenHeader';
 import { TimeRecordCard } from '@/components/TimeRecordCard';
 import * as timeRecordService from '@/services/timeRecordService';
 import type { TimeRecord } from '@/types';
+import { formatDurationHuman } from '@/utils/timeCalculator';
 import { monthLabel, shiftIso, startOfMonthIso, startOfYearIso, todayIso } from '@/utils/dateFormatter';
 import {
   contentWidth,
   fontSize,
   fontWeight,
+  NUMERIC,
   radius,
   scaledLine,
   spacing,
@@ -100,8 +102,22 @@ export default function RecordsScreen() {
       if (group) group.push(record);
       else groups.set(monthIso, [record]);
     }
-    return [...groups].map(([monthIso, data]) => ({ key: monthIso, monthIso, data }));
+    // A ledger closes each month with a total. Computing it here keeps the
+    // header and the rows from ever disagreeing about the same month.
+    return [...groups].map(([monthIso, data]) => ({
+      key: monthIso,
+      monthIso,
+      data,
+      // Minutes, not rounded hours: a month's total must equal the sum of the
+      // rows underneath it, not the sum of their already-rounded displays.
+      totalMinutes: data.reduce((sum, record) => sum + record.total_minutes, 0),
+      dayCount: new Set(data.map((record) => record.date)).size,
+    }));
   }, [records]);
+  const loadedMinutes = useMemo(
+    () => (records ?? []).reduce((sum, record) => sum + record.total_minutes, 0),
+    [records],
+  );
 
   const placementId = internship?.id;
   const load = useCallback(() => {
@@ -169,13 +185,10 @@ export default function RecordsScreen() {
             message="Add your placement details before logging time."
             action={
               <Link href="/internship-setup" asChild>
-                <Button label="Add OJT Details" onPress={() => {}} />
+                <Button label="Add OJT details" onPress={() => {}} />
               </Link>
             }
           />
-          <Link href="/print-records" asChild>
-            <Button label="Print / Save OJT" onPress={() => {}} fullWidth />
-          </Link>
         </View>
       </View>
     );
@@ -209,16 +222,24 @@ export default function RecordsScreen() {
             <TimeRecordCard record={item} onPress={onEdit} placement={internship} />
           </View>
         )}
-        renderSectionHeader={({ section: { monthIso } }) => (
-          <Text style={styles.monthTitle} accessibilityRole="header">{monthLabel(monthIso)}</Text>
+        renderSectionHeader={({ section }) => (
+          <View style={styles.monthHeader}>
+            <Text style={styles.monthTitle} accessibilityRole="header">
+              {monthLabel(section.monthIso)}
+            </Text>
+            <Text style={styles.monthTotal}>
+              {formatDurationHuman(section.totalMinutes)}
+              {` · ${section.dayCount} ${section.dayCount === 1 ? 'day' : 'days'}`}
+            </Text>
+          </View>
         )}
         ListHeaderComponent={
           <View style={styles.listHeader}>
             {records ? (
               <Text style={styles.count}>
                 {isFiltered
-                  ? `${records.length} matching ${records.length === 1 ? 'day' : 'days'}`
-                  : `${records.length} ${records.length === 1 ? 'day' : 'days'} logged`}
+                  ? `${records.length} matching ${records.length === 1 ? 'day' : 'days'} · ${formatDurationHuman(loadedMinutes)}`
+                  : `${records.length} ${records.length === 1 ? 'day' : 'days'} logged · ${formatDurationHuman(loadedMinutes)}`}
               </Text>
             ) : null}
             <Link href="/add-record" asChild>
@@ -256,7 +277,7 @@ export default function RecordsScreen() {
               <Text style={styles.filteredEmptyText}>
                 Try a wider date range, or clear the note search.
               </Text>
-              <Button label="Clear Filter" onPress={resetFilter} variant="secondary" />
+              <Button label="Clear filter" onPress={resetFilter} variant="secondary" />
             </View>
           ) : (
             <EmptyState
@@ -339,12 +360,29 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
     },
     listHeader: { gap: spacing.md, marginBottom: spacing.md },
     count: {
+      ...NUMERIC,
       fontSize: fontSize.sm,
       fontWeight: fontWeight.semibold,
       color: c.textMuted,
     },
-    record: { marginBottom: spacing.md },
-    monthTitle: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: c.text, marginBottom: spacing.sm },
+    record: { marginBottom: 0 },
+    monthHeader: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      justifyContent: 'space-between',
+      gap: spacing.md,
+      paddingTop: spacing.md,
+      paddingBottom: spacing.sm,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: c.border,
+    },
+    monthTitle: { fontSize: fontSize.md, fontWeight: fontWeight.bold, color: c.text },
+    monthTotal: {
+      ...NUMERIC,
+      fontSize: fontSize.sm,
+      fontWeight: fontWeight.semibold,
+      color: c.textMuted,
+    },
 
     filteredEmpty: { gap: spacing.md, alignItems: 'flex-start', paddingVertical: spacing.lg },
     filteredEmptyTitle: {

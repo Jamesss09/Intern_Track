@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTheme } from '@/hooks/useTheme';
 import { BottomSheet } from '@/components/BottomSheet';
 import { Button } from '@/components/FormField';
@@ -337,7 +337,7 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
     },
     meridiemItem: {
       flex: 1,
-      minHeight: HIT_SIZE - spacing.sm,
+      minHeight: HIT_SIZE,
       alignItems: 'center',
       justifyContent: 'center',
       borderRadius: radius.sm,
@@ -365,7 +365,7 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
     columnContent: { gap: spacing.xxs, paddingVertical: spacing.xxs },
 
     option: {
-      minHeight: 40,
+      minHeight: HIT_SIZE,
       alignItems: 'center',
       justifyContent: 'center',
       borderRadius: radius.sm,

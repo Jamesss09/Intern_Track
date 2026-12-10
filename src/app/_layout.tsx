@@ -23,15 +23,12 @@ import { useReduceMotion } from '@/hooks/useReduceMotion';
 import { fontSize, fontWeight } from '@/constants/theme';
 
 /**
- * A cold launch starts with the branded startup screen for at least this long.
- *
- * The native splash covers the first frames, then `StartupScreen` takes over.
- * Session restoration is usually faster than this, which made the old screen
- * flash for a few hundred milliseconds — too brief to read as a deliberate
- * launch moment. Warm resumes do not remount the root layout, so they are not
- * delayed.
+ * Only long enough to keep the startup screen from flashing between the native
+ * splash and the first route. This used to be three seconds, which made every
+ * cold launch feel broken: the app was ready in a few hundred milliseconds and
+ * then deliberately waited. Warm resumes do not remount the layout.
  */
-const MIN_SPLASH_MS = 3000;
+const MIN_SPLASH_MS = 250;
 
 /**
  * Root layout. Providers only - no auth logic here.

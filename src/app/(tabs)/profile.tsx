@@ -287,7 +287,7 @@ export default function ProfileScreen() {
                 />
               ) : null}
               <Button
-                label="Edit Details"
+                label="Edit details"
                 onPress={() => setEditing(true)}
                 variant="secondary"
                 fullWidth

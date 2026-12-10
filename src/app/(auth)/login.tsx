@@ -10,7 +10,7 @@ import {
   View,
 } from 'react-native';
 import { Link } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useApp } from '@/hooks/useApp';
@@ -153,7 +153,7 @@ export default function LoginScreen() {
             </View>
           ) : null}
 
-          <Button label="Login" onPress={onSubmit} loading={busy} disabled={locked} fullWidth />
+          <Button label="Log in" onPress={onSubmit} loading={busy} disabled={locked} fullWidth />
           <Link href="/(auth)/forgot-password" asChild>
             <Text style={styles.forgotLink}>Forgot password?</Text>
           </Link>

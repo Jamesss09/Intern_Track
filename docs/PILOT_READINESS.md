@@ -52,6 +52,19 @@ npx eas-cli@latest env:list --environment production
 npx expo config --type public
 ```
 
+### Release configuration checks
+
+Every EAS Android build runs `scripts/verify-release-env.mjs` before installing
+dependencies and stops if either Supabase public value is missing, malformed, or
+points at localhost. CI also runs `npx expo prebuild --platform android` followed
+by `npm run verify:android`; that check fails if backup is enabled, a legacy
+storage or overlay permission is actually requested, the Android 13+ reminder
+permission is missing, or the WorkManager R8 keep rule is gone. The checked-in
+`android/` directory is a stale artifact — never build a release from it.
+
+The `production` profile builds an Android app bundle (`.aab`) for Play. The
+`preview` profile still builds an installable APK for testers.
+
 ## 2. Preview build
 
 Commit all intended pilot changes first; `eas.json` rejects dirty-tree builds.
@@ -89,6 +102,10 @@ device. Include a low-memory Android device if possible.
 - [ ] Sign out and verify protected screens are unavailable.
 - [ ] Request recovery, open the link cold and warm, set a password, and sign in.
 - [ ] Change password after re-entering the current password.
+- [ ] Delete a test account from Settings and confirm it asks for the password
+  before removing anything.
+- [ ] On Android 13+, enable a daily reminder and confirm the permission prompt
+  appears, then confirm the notification arrives at the chosen time.
 - [ ] Link a legacy SQLite account using its old password and the same cloud email.
 - [ ] Confirm a same-email cloud sign-in cannot claim legacy data without the old
   local password.

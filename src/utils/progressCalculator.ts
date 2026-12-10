@@ -5,7 +5,12 @@
  * with the on-screen total. See vault note `Architecture` -> "Decision 4".
  */
 
-import { formatDuration, MINUTES_PER_HOUR, round2 } from './timeCalculator';
+import {
+  formatDuration,
+  formatDurationHuman,
+  MINUTES_PER_HOUR,
+  round2,
+} from './timeCalculator';
 
 export interface ProgressSummary {
   completed: number;
@@ -48,8 +53,12 @@ export const summarize = (
   };
 };
 
-/** Convert decimal hours to an elapsed `H:MM` display, e.g. `8.5` -> `"8:30"`. */
+/** Official `H:MM` used by the TMC form and PDF, e.g. `8.5` -> `"8:30"`. */
 export const formatHours = (hours: number): string => formatDuration(hours * MINUTES_PER_HOUR);
+
+/** The in-app version, e.g. `8h 30m`, so it cannot be mistaken for a clock time. */
+export const formatHoursHuman = (hours: number): string =>
+  formatDurationHuman(hours * MINUTES_PER_HOUR);
 
 /** Break a duration into a human phrase, e.g. `60` -> `"1 hr"`, `90` -> `"1 hr 30 min"`. */
 export const formatBreak = (breakMinutes: number): string => {

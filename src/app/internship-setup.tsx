@@ -2,8 +2,8 @@ import { useCallback, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, useFocusEffect } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
-import { useForm } from 'react-hook-form';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useApp } from '@/hooks/useApp';
@@ -11,22 +11,30 @@ import { useTheme } from '@/hooks/useTheme';
 import { SuccessConfirmation } from '@/components/SuccessConfirmation';
 import { useSuccessConfirmation } from '@/hooks/useSuccessConfirmation';
 import { Button, ControlledField } from '@/components/FormField';
+import { DateField } from '@/components/DateField';
 import { ListRow } from '@/components/ListRow';
 import { HeaderButton, ScreenHeader } from '@/components/ScreenHeader';
 import { formatDateLong, todayIso } from '@/utils/dateFormatter';
-import { formatHours } from '@/utils/progressCalculator';
+import { formatHoursHuman } from '@/utils/progressCalculator';
 import { contentWidth, fontSize, fontWeight, radius, scaledLine, spacing } from '@/constants/theme';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 const schema = z
   .object({
-    company_name: z.string().min(2, 'Enter the company name'),
-    position: z.string().min(2, 'Enter your position'),
+    company_name: z
+      .string()
+      .min(2, 'Enter the company name')
+      .max(200, 'Keep the company name under 200 characters'),
+    position: z
+      .string()
+      .min(2, 'Enter your position')
+      .max(120, 'Keep your position under 120 characters'),
     required_hours: z
       .string()
       .min(1, 'Required hours is required')
-      .refine((v) => Number(v) > 0, 'Required hours must be greater than zero'),
+      .refine((v) => Number(v) > 0, 'Required hours must be greater than zero')
+      .refine((v) => Number(v) <= 10000, 'Required hours cannot exceed 10,000'),
     start_date: z
       .string()
       .min(1, 'Start date is required')
@@ -71,6 +79,12 @@ export default function InternshipSetupScreen() {
       end_date: internship?.end_date ?? '',
     },
   });
+
+  // Bound each picker by the other date so the calendar cannot produce a range
+  // the schema will reject after Save. `useWatch` is the subscription API;
+  // `watch()` returns a function that React Compiler cannot memoize.
+  const startDate = useWatch({ control, name: 'start_date' });
+  const endDate = useWatch({ control, name: 'end_date' });
 
   /**
    * Re-seeds the form from the stored placement every time the screen regains
@@ -219,26 +233,41 @@ export default function InternshipSetupScreen() {
             <View style={[styles.panel, elevation.sm]}>
               <Text style={styles.panelTitle}>Dates</Text>
 
-              <ControlledField
+              <Controller
                 control={control}
                 name="start_date"
-                label="Start date"
-                onEdit={clearError}
-                icon="calendar-outline"
-                autoCapitalize="none"
-                placeholder="YYYY-MM-DD"
-                hint="YYYY-MM-DD"
+                render={({ field, fieldState }) => (
+                  <DateField
+                    label="Start date"
+                    value={field.value}
+                    onChange={(iso) => {
+                      field.onChange(iso);
+                      clearError();
+                    }}
+                    error={fieldState.error?.message}
+                    max={endDate || undefined}
+                    hint="The first day of your placement."
+                  />
+                )}
               />
 
-              <ControlledField
+              <Controller
                 control={control}
                 name="end_date"
-                label="End date (optional)"
-                onEdit={clearError}
-                icon="flag-outline"
-                autoCapitalize="none"
-                placeholder="YYYY-MM-DD"
-                hint="Leave blank while the placement is ongoing. YYYY-MM-DD"
+                render={({ field, fieldState }) => (
+                  <DateField
+                    label="End date (optional)"
+                    value={field.value ?? ''}
+                    onChange={(iso) => {
+                      field.onChange(iso);
+                      clearError();
+                    }}
+                    error={fieldState.error?.message}
+                    min={startDate || undefined}
+                    clearable
+                    hint="Leave blank while the placement is ongoing."
+                  />
+                )}
               />
             </View>
 
@@ -261,7 +290,7 @@ export default function InternshipSetupScreen() {
               <ListRow
                 icon="time-outline"
                 label="Required hours"
-                value={`${formatHours(internship.required_hours)} hours`}
+                value={formatHoursHuman(internship.required_hours)}
               />
             </View>
 

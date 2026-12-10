@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Link, router, useIsFocused, useLocalSearchParams } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BottomSheet } from '@/components/BottomSheet';
 import { Button } from '@/components/FormField';
@@ -18,8 +18,8 @@ import * as pdfService from '@/services/pdfService';
 import { listByInternship } from '@/services/timeRecordService';
 import type { Internship, TimeRecord, User } from '@/types';
 import { formatDateLong, formatMonthName, monthLabel, shiftMonthIso, todayIso } from '@/utils/dateFormatter';
-import { formatHours, summarize } from '@/utils/progressCalculator';
-import { formatDuration } from '@/utils/timeCalculator';
+import { formatHoursHuman, summarize } from '@/utils/progressCalculator';
+import { formatDurationHuman } from '@/utils/timeCalculator';
 import { courseBlock } from '@/utils/tmcFormTemplate';
 import {
   RECORD_PDF_FORMAT_COPY,
@@ -74,19 +74,12 @@ export default function PrintRecordsScreen() {
   return (
     <View style={styles.flex}>
       <ScreenHeader title="Print / Save OJT" onBack={() => router.back()} />
-      <ScrollView contentContainerStyle={[styles.container, { paddingBottom: bottom + spacing.xxxl }]}>
-        {status === 'loading' || (user && !placements && !loadFailed) ? (
-          <LoadingSkeleton label="Loading OJT placements" />
-        ) : !user ? (
-          <EmptyState title="Sign in to export" message="Open your account to see the records saved on this device." />
-        ) : loadFailed ? (
-          <EmptyState
-            title="Could not load placements"
-            message="InternTrack couldn't read your saved OJT details."
-            action={<Button label="Try again" onPress={() => { setLoad(null); setRetry((value) => value + 1); }} />}
-          />
-        ) : placement ? (
-          <>
+      {placement && user ? (
+        <PlacementExport
+          key={placement.id}
+          user={user}
+          placement={placement}
+          header={(
             <View style={[styles.card, elevation.sm]}>
               <ListRow
                 icon="business-outline"
@@ -98,28 +91,37 @@ export default function PrintRecordsScreen() {
                 {placement.is_active ? 'Current placement' : 'Past placement'} · {formatDateLong(placement.start_date)}
               </Text>
             </View>
-            <PlacementExport
-              key={placement.id}
-              user={user}
-              placement={placement}
-              initialMonth={placementId === null && placement.id === requestedPlacementId ? requestedMonth : null}
-              lastSyncedAt={lastSyncedAt}
-              busy={busy}
-              setBusy={setBusy}
+          )}
+          initialMonth={placementId === null && placement.id === requestedPlacementId ? requestedMonth : null}
+          lastSyncedAt={lastSyncedAt}
+          busy={busy}
+          setBusy={setBusy}
+        />
+      ) : (
+        <ScrollView contentContainerStyle={[styles.container, { paddingBottom: bottom + spacing.xxxl }]}>
+          {status === 'loading' || (user && !placements && !loadFailed) ? (
+            <LoadingSkeleton label="Loading OJT placements" />
+          ) : !user ? (
+            <EmptyState title="Sign in to export" message="Open your account to see the records saved on this device." />
+          ) : loadFailed ? (
+            <EmptyState
+              title="Could not load placements"
+              message="InternTrack couldn't read your saved OJT details."
+              action={<Button label="Try again" onPress={() => { setLoad(null); setRetry((value) => value + 1); }} />}
             />
-          </>
-        ) : (
-          <EmptyState
-            title="No OJT placement yet"
-            message="Add your OJT details before exporting attendance."
-            action={
-              <Link href="/internship-setup" asChild>
-                <Button label="Add OJT Details" onPress={() => {}} />
-              </Link>
-            }
-          />
-        )}
-      </ScrollView>
+          ) : (
+            <EmptyState
+              title="No OJT placement yet"
+              message="Add your OJT details before exporting attendance."
+              action={
+                <Link href="/internship-setup" asChild>
+                  <Button label="Add OJT details" onPress={() => {}} />
+                </Link>
+              }
+            />
+          )}
+        </ScrollView>
+      )}
       <BottomSheet visible={placementPickerOpen} onClose={() => setPlacementPickerOpen(false)} title="OJT placements">
         {placements?.map((item) => (
           <ListRow
@@ -138,9 +140,11 @@ export default function PrintRecordsScreen() {
   );
 }
 
-function PlacementExport({ user, placement, initialMonth, lastSyncedAt, busy, setBusy }: {
+function PlacementExport({ user, placement, header, initialMonth, lastSyncedAt, busy, setBusy }: {
   user: User;
   placement: Internship;
+  /** The placement card, scrolled with the export content. */
+  header: ReactNode;
   initialMonth: string | null;
   lastSyncedAt: string | null;
   busy: Action | null;
@@ -148,6 +152,7 @@ function PlacementExport({ user, placement, initialMonth, lastSyncedAt, busy, se
 }) {
   const focused = useIsFocused();
   const { colors, elevation } = useTheme();
+  const { bottom } = useSafeAreaInsets();
   const styles = useMemo(() => createStyles(colors), [colors]);
   const { id: placementId } = placement;
   const [load, setLoad] = useState<Load<TimeRecord[]>>(null);
@@ -242,127 +247,152 @@ function PlacementExport({ user, placement, initialMonth, lastSyncedAt, busy, se
     }
   };
 
-  if (!load) {
-    return <LoadingSkeleton label="Loading saved attendance" />;
-  }
-
-  if ('error' in load) {
+  if (!load || 'error' in load) {
     return (
-      <EmptyState
-        title="Could not load attendance"
-        message="InternTrack couldn't read this placement's records."
-        action={
-          <Button label="Try again" onPress={() => {
-            setLoad(null);
-            setRetry((value) => value + 1);
-          }} />
-        }
-      />
+      <ScrollView contentContainerStyle={[styles.container, { paddingBottom: bottom + spacing.xxxl }]}>
+        {header}
+        {!load ? (
+          <LoadingSkeleton label="Loading saved attendance" />
+        ) : (
+          <EmptyState
+            title="Could not load attendance"
+            message="InternTrack couldn't read this placement's records."
+            action={
+              <Button label="Try again" onPress={() => {
+                setLoad(null);
+                setRetry((value) => value + 1);
+              }} />
+            }
+          />
+        )}
+      </ScrollView>
     );
   }
 
+  /**
+   * The export buttons live in a fixed footer.
+   *
+   * At the end of a long scroll they were the last thing a student saw, after
+   * the format card, the student details, and the date list — so the primary
+   * action was consistently below the fold on a phone. The footer keeps the
+   * three actions one tap away; the summary that explains what they will
+   * produce stays in the scroll where it belongs, next to the included dates.
+   */
   return (
-    <>
-      <View style={[styles.card, elevation.sm]}>
-        <Text style={styles.cardTitle}>Document format</Text>
-        <View style={styles.segment} accessibilityRole="radiogroup">
-          {formats.map((option) => (
-            <Pressable
-              key={option}
-              onPress={() => setFormat(option)}
-              disabled={busy !== null}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: option === format, disabled: busy !== null }}
-              accessibilityHint={RECORD_PDF_FORMAT_COPY[option].selectorHint}
-              style={[styles.segmentItem, option === format && styles.segmentItemActive]}
-            >
-              <Text style={[styles.segmentLabel, option === format && styles.segmentLabelActive]}>
-                {RECORD_PDF_FORMAT_COPY[option].selectorLabel}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
-        <Text style={styles.muted}>{copy.selectorHint}.</Text>
-        {format === 'tmc' ? (
-          <>
-            <View style={styles.monthRow}>
-              <MonthArrow direction="previous" disabled={busy !== null || previousMonth < firstMonth}
-                onPress={() => selectMonth(previousMonth)} />
-              <Text style={styles.monthLabel}>{monthLabel(month)}</Text>
-              <MonthArrow direction="next" disabled={busy !== null || nextMonth > lastMonth}
-                onPress={() => selectMonth(nextMonth)} />
-            </View>
-            {months.size > 0 ? (
-              <Button
-                label="Choose a month with attendance"
-                onPress={() => setPicker('months')}
+    <View style={styles.flex}>
+      <ScrollView contentContainerStyle={styles.exportContent}>
+        {header}
+
+        <View style={[styles.card, elevation.sm]}>
+          <Text style={styles.cardTitle}>Document format</Text>
+          <View style={styles.segment} accessibilityRole="radiogroup">
+            {formats.map((option) => (
+              <Pressable
+                key={option}
+                onPress={() => setFormat(option)}
                 disabled={busy !== null}
-                variant="secondary"
-                fullWidth
-              />
-            ) : null}
-          </>
-        ) : null}
-      </View>
+                accessibilityRole="radio"
+                accessibilityState={{ selected: option === format, disabled: busy !== null }}
+                accessibilityHint={RECORD_PDF_FORMAT_COPY[option].selectorHint}
+                style={[styles.segmentItem, option === format && styles.segmentItemActive]}
+              >
+                <Text style={[styles.segmentLabel, option === format && styles.segmentLabelActive]}>
+                  {RECORD_PDF_FORMAT_COPY[option].selectorLabel}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+          <Text style={styles.muted}>{copy.selectorHint}.</Text>
+          {format === 'tmc' ? (
+            <>
+              <View style={styles.monthRow}>
+                <MonthArrow direction="previous" disabled={busy !== null || previousMonth < firstMonth}
+                  onPress={() => selectMonth(previousMonth)} />
+                <Text style={styles.monthLabel}>{monthLabel(month)}</Text>
+                <MonthArrow direction="next" disabled={busy !== null || nextMonth > lastMonth}
+                  onPress={() => selectMonth(nextMonth)} />
+              </View>
+              {months.size > 0 ? (
+                <Button
+                  label="Choose a month with attendance"
+                  onPress={() => setPicker('months')}
+                  disabled={busy !== null}
+                  variant="secondary"
+                  fullWidth
+                />
+              ) : null}
+            </>
+          ) : null}
+        </View>
 
-      <View style={[styles.card, elevation.sm]}>
-        <Text style={styles.cardTitle}>Included in this PDF</Text>
-        <ListRow icon="person-outline" label="Student" value={user.full_name || user.username || 'Not set'} />
-        {needsFullName ? (
-          <>
-            <Text style={styles.muted}>Add your full name in Profile before exporting the official form.</Text>
-            <Link href="/profile" asChild>
-              <Button label="Open Profile" onPress={() => {}} variant="secondary" fullWidth />
-            </Link>
-          </>
-        ) : null}
-        {format === 'tmc' ? (
-          <>
-            <ListRow icon="calendar-outline" label="Period printed on form" value={formatMonthName(month)} />
-            <ListRow icon="school-outline" label="Course / Block" value={courseBlock(user) || 'Not set on your profile'} />
-          </>
-        ) : (
-          <ListRow icon="briefcase-outline" label="Position" value={placement.position} />
-        )}
-        {included.length > 0 ? (
-          <Button label={`View included dates (${days})`} onPress={() => setPicker('attendance')} variant="ghost" />
-        ) : (
+        <View style={[styles.card, elevation.sm]}>
+          <Text style={styles.cardTitle}>Included in this PDF</Text>
+          <ListRow icon="person-outline" label="Student" value={user.full_name || user.username || 'Not set'} />
+          {needsFullName ? (
+            <>
+              <Text style={styles.muted}>Add your full name in Profile before exporting the official form.</Text>
+              <Link href="/profile" asChild>
+                <Button label="Open profile" onPress={() => {}} variant="secondary" fullWidth />
+              </Link>
+            </>
+          ) : null}
+          {format === 'tmc' ? (
+            <>
+              <ListRow icon="calendar-outline" label="Period printed on form" value={formatMonthName(month)} />
+              <ListRow icon="school-outline" label="Course / Block" value={courseBlock(user) || 'Not set on your profile'} />
+            </>
+          ) : (
+            <ListRow icon="briefcase-outline" label="Position" value={placement.position} />
+          )}
+          {included.length > 0 ? (
+            <Button label={`View included dates (${days})`} onPress={() => setPicker('attendance')} variant="ghost" />
+          ) : (
+            <Text style={styles.muted}>
+              {emptyMonth
+                ? `Nothing was logged in ${monthLabel(month)}. Choose a month with attendance.`
+                : 'No days have been logged for this placement. The PDF will have no attendance entries.'}
+            </Text>
+          )}
+          <View style={styles.summary} accessibilityLiveRegion="polite">
+            <Text style={styles.summaryTitle}>{format === 'tmc' ? monthLabel(month) : 'Entire placement'}</Text>
+            <Text style={styles.muted}>
+              {dayLabel(days)} logged · {format === 'tmc'
+                ? `${formatDurationHuman(minutes)} total`
+                : `${formatHoursHuman(summary.completed)} of ${formatHoursHuman(summary.required)}`}
+            </Text>
+          </View>
           <Text style={styles.muted}>
-            {emptyMonth
-              ? `Nothing was logged in ${monthLabel(month)}. Choose a month with attendance.`
-              : 'No days have been logged for this placement. The PDF will have no attendance entries.'}
-          </Text>
-        )}
-        <Text style={styles.muted}>
-          To correct a PDF, update your records, profile, or OJT details, then save a new copy.
-        </Text>
-      </View>
-
-      <View style={styles.actions}>
-        <View style={styles.summary} accessibilityLiveRegion="polite">
-          <Text style={styles.cardTitle}>{format === 'tmc' ? monthLabel(month) : 'Entire placement'}</Text>
-          <Text style={styles.muted}>
-            {dayLabel(days)} logged · {format === 'tmc'
-              ? `${formatDuration(minutes)} hrs total`
-              : `${formatHours(summary.completed)} of ${formatHours(summary.required)} hrs`}
+            To correct a PDF, update your records, profile, or OJT details, then save a new copy.
           </Text>
         </View>
-        {busy ? (
-          <Text style={styles.muted} accessibilityLiveRegion="polite">
-            {busy === 'print' ? 'Preparing print preview…' : busy === 'save' ? 'Preparing to save…' : 'Preparing PDF preview…'}
-          </Text>
-        ) : null}
-        <Button label={copy.previewLabel} onPress={() => void exportDocument('preview')} loading={busy === 'preview'}
-          disabled={busy !== null || emptyMonth || needsFullName} fullWidth accessibilityHint="Opens a PDF preview from your saved attendance" />
-        <Button label={copy.saveLabel} onPress={() => void exportDocument('save')} loading={busy === 'save'}
-          disabled={busy !== null || emptyMonth || needsFullName} variant="secondary" fullWidth
-          accessibilityHint={Platform.OS === 'android' ? 'Choose a folder for the PDF' : 'Save the PDF in the Files app'} />
-        <Button label={copy.printLabel} onPress={() => void exportDocument('print')} loading={busy === 'print'}
-          disabled={busy !== null || emptyMonth || needsFullName} variant="secondary" fullWidth
-          accessibilityHint="Opens the system print dialog" />
+
         {Platform.OS === 'android' ? (
           <Text style={styles.muted}>To save offline, pick a folder on this device, such as Documents.</Text>
         ) : null}
+      </ScrollView>
+
+      <View style={[styles.footer, { paddingBottom: bottom + spacing.md }]}>
+        <View style={styles.footerContent}>
+          {busy ? (
+            <Text style={styles.muted} accessibilityLiveRegion="polite">
+              {busy === 'print' ? 'Preparing print preview…' : busy === 'save' ? 'Preparing to save…' : 'Preparing PDF preview…'}
+            </Text>
+          ) : null}
+          <View style={styles.footerRow}>
+            <View style={styles.footerButton}>
+              <Button label={copy.saveLabel} onPress={() => void exportDocument('save')} loading={busy === 'save'}
+                disabled={busy !== null || emptyMonth || needsFullName} variant="secondary" fullWidth
+                accessibilityHint={Platform.OS === 'android' ? 'Choose a folder for the PDF' : 'Save the PDF in the Files app'} />
+            </View>
+            <View style={styles.footerButton}>
+              <Button label={copy.printLabel} onPress={() => void exportDocument('print')} loading={busy === 'print'}
+                disabled={busy !== null || emptyMonth || needsFullName} variant="secondary" fullWidth
+                accessibilityHint="Opens the system print dialog" />
+            </View>
+          </View>
+          <Button label={copy.previewLabel} onPress={() => void exportDocument('preview')} loading={busy === 'preview'}
+            disabled={busy !== null || emptyMonth || needsFullName} fullWidth accessibilityHint="Opens a PDF preview from your saved attendance" />
+        </View>
       </View>
 
       <BottomSheet visible={picker !== null} onClose={() => setPicker(null)}
@@ -377,7 +407,7 @@ function PlacementExport({ user, placement, initialMonth, lastSyncedAt, busy, se
           />
         )) : picker === 'attendance' ? included.map((record) => (
           <ListRow key={record.id} icon="calendar-outline" label={formatDateLong(record.date)}
-            value={`${formatDuration(record.total_minutes)} hrs`} />
+            value={formatDurationHuman(record.total_minutes)} />
         )) : null}
       </BottomSheet>
 
@@ -385,7 +415,7 @@ function PlacementExport({ user, placement, initialMonth, lastSyncedAt, busy, se
         confirmation={savedFile ? { title: 'PDF saved', icon: 'document-text-outline', detail: savedFile.name, message: savedFile.location } : null}
         onDone={() => setSavedFile(null)}
       />
-    </>
+    </View>
   );
 }
 
@@ -416,6 +446,7 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     flex: { flex: 1, backgroundColor: c.bg },
     container: { ...contentWidth, padding: spacing.lg, gap: spacing.lg, paddingBottom: spacing.xxxl },
+    exportContent: { ...contentWidth, padding: spacing.lg, gap: spacing.lg },
     card: {
       backgroundColor: c.surface,
       borderRadius: radius.lg,
@@ -454,6 +485,19 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       backgroundColor: c.surfaceAlt,
     },
     monthLabel: { flex: 1, textAlign: 'center', fontSize: fontSize.md, fontWeight: fontWeight.bold, color: c.text },
-    actions: { gap: spacing.md },
-    summary: { gap: spacing.xs },
+    summary: { gap: spacing.xs, paddingTop: spacing.sm },
+    summaryTitle: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold, color: c.text },
+    footer: {
+      backgroundColor: c.surface,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: c.border,
+    },
+    footerContent: {
+      ...contentWidth,
+      gap: spacing.sm,
+      paddingHorizontal: spacing.lg,
+      paddingTop: spacing.md,
+    },
+    footerRow: { flexDirection: 'row', gap: spacing.md },
+    footerButton: { flex: 1 },
   });

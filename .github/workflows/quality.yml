@@ -27,3 +27,18 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npx expo-doctor
+
+  android-config:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      EXPO_NO_GIT_STATUS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx expo prebuild --platform android --no-install
+      - run: npm run verify:android

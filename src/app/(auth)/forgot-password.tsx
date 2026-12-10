@@ -76,7 +76,7 @@ export default function ForgotPasswordScreen() {
               {error}
             </Text>
           ) : null}
-          <Button label="Send Reset Link" onPress={submit} loading={busy} fullWidth />
+          <Button label="Send reset link" onPress={submit} loading={busy} fullWidth />
         </View>
       </KeyboardAvoidingView>
     </View>

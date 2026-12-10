@@ -197,10 +197,14 @@ export const updateUserProfile = (
 
 /** Used on login to upgrade a hash created with fewer KDF iterations. */
 export const updateUserPasswordHash = (db: SQLiteDatabase, id: number, hash: string) =>
-  db.runAsync('UPDATE users SET password_hash = ?, updated_at = datetime(now) WHERE id = ?', [
-    hash,
-    id,
-  ]);
+  db.runAsync(
+    `UPDATE users
+        SET password_hash = ?,
+            updated_at = datetime('now'),
+            local_updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      WHERE id = ?`,
+    [hash, id],
+  );
 
 /**
  * Records which file holds the student's picture, or clears it with `null`.

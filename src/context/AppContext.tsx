@@ -158,7 +158,7 @@ export interface AppContextValue extends AppState {
   chooseAvatar: () => Promise<void>;
   captureAvatar: () => Promise<void>;
   removeAvatar: () => Promise<void>;
-  deleteAccount: () => Promise<void>;
+  deleteAccount: (password: string) => Promise<void>;
   syncNow: () => Promise<void>;
   refreshSummary: () => Promise<void>;
   clearError: () => void;
@@ -498,11 +498,11 @@ export const AppProvider = ({ children }: { children: React.ReactNode }) => {
 
   const removeAvatar = useCallback(() => withAvatar(avatarService.removeAvatar), [withAvatar]);
 
-  const deleteAccount = useCallback(async () => {
+  const deleteAccount = useCallback(async (password: string) => {
     if (!state.user) return;
     dispatch({ type: 'busy', busy: true });
     try {
-      await authService.deleteAccount(state.user.id);
+      await authService.deleteAccount(state.user.id, password);
       dispatch({ type: 'signedOut' });
     } catch (error) {
       dispatch({ type: 'error', error: message(error) });

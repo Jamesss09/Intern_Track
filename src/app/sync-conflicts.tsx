@@ -8,7 +8,7 @@ import { useApp } from '@/hooks/useApp';
 import { useTheme } from '@/hooks/useTheme';
 import * as syncService from '@/services/syncService';
 import { formatDateLong, formatTime12h } from '@/utils/dateFormatter';
-import { formatHours } from '@/utils/progressCalculator';
+import { formatHoursHuman } from '@/utils/progressCalculator';
 import { contentWidth, fontSize, fontWeight, radius, scaledLine, spacing } from '@/constants/theme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -36,7 +36,7 @@ const timeOf = (value: unknown) =>
 
 const hoursOf = (minutes: unknown) =>
   typeof minutes === 'number' && Number.isFinite(minutes)
-    ? `${formatHours(minutes / 60)} hrs`
+    ? formatHoursHuman(minutes / 60)
     : 'None';
 
 interface ComparisonRow {
@@ -76,7 +76,7 @@ const comparisonFor = (conflict: SyncConflict, payload: string): ComparisonRow[]
           label: 'Required hours',
           value:
             typeof value.required_hours === 'number'
-              ? `${formatHours(value.required_hours)} hrs`
+              ? formatHoursHuman(value.required_hours)
               : 'None',
         },
         { label: 'Start', value: dateOf(value.start_date) },

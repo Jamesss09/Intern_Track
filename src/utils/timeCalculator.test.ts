@@ -8,6 +8,7 @@ import {
   daySpan,
   emptySessions,
   formatDuration,
+  formatDurationHuman,
   hasNoSessions,
   minutesToHours,
   minutesToTime,
@@ -65,6 +66,16 @@ describe('elapsed time display', () => {
   it('converts decimal hours to actual minutes', () => {
     expect(formatHours(8.5)).toBe('8:30');
     expect(formatHours(8.25)).toBe('8:15');
+  });
+
+  it.each([
+    [510, '8h 30m'],
+    [480, '8h'],
+    [45, '45m'],
+    [0, '0m'],
+    [17490, '291h 30m'],
+  ])('writes %i minutes for people as %s', (minutes, expected) => {
+    expect(formatDurationHuman(minutes)).toBe(expected);
   });
 });
 
@@ -225,6 +236,28 @@ describe('computeDayMinutes', () => {
 
   it('propagates a half-filled session rather than scoring it zero', () => {
     expect(() => computeDayMinutes(day({ am_in: '08:00' }), 0)).toThrow(TimeCalculationError);
+  });
+
+  it('rejects an afternoon session that starts before the morning one ends', () => {
+    // Both sessions are internally valid, so adding them was the bug: 08:00–12:00
+    // and 10:00–14:00 produced eight hours for a four-hour overlap.
+    const sessions = day({ am_in: '08:00', am_out: '12:00', pm_in: '10:00', pm_out: '14:00' });
+    expect(() => computeDayMinutes(sessions, 0)).toThrow(/after the AM time out/i);
+  });
+
+  it('accepts sessions that touch at the lunch boundary', () => {
+    const sessions = day({ am_in: '08:00', am_out: '12:00', pm_in: '12:00', pm_out: '16:00' });
+    expect(computeDayMinutes(sessions, 0)).toBe(480);
+  });
+
+  it('rejects a PM session entered before the AM session', () => {
+    const sessions = day({ am_in: '13:00', am_out: '17:00', pm_in: '08:00', pm_out: '12:00' });
+    expect(() => computeDayMinutes(sessions, 0)).toThrow(/after the AM time out/i);
+  });
+
+  it('still allows an overnight PM session after a morning shift', () => {
+    const sessions = day({ am_in: '08:00', am_out: '12:00', pm_in: '20:00', pm_out: '04:00' });
+    expect(computeDayMinutes(sessions, 30)).toBe(690);
   });
 });
 

@@ -35,6 +35,19 @@ export interface RecordInput extends DaySessions {
   notes?: string | null;
 }
 
+/** Mirrors `time_records_notes_length` in the cloud schema. */
+export const MAX_NOTES_LENGTH = 4000;
+
+const normalizeNotes = (notes: string | null | undefined): string | null => {
+  const trimmed = notes?.trim() || null;
+  if (trimmed && trimmed.length > MAX_NOTES_LENGTH) {
+    // Without this the row saves locally and every upload retries forever, with
+    // only the generic sync banner to explain why.
+    throw new Error('Keep the activity under 4,000 characters.');
+  }
+  return trimmed;
+};
+
 /**
  * A second active entry for the same placement, day, and start time.
  *
@@ -131,6 +144,7 @@ export const createRecord = async (input: RecordInput): Promise<number> => {
   assertRecordableDate(input.date);
 
   const durations = resolveDurations(input);
+  const notes = normalizeNotes(input.notes);
 
   const result = await withDatabaseTransaction(async (db) => {
     const internship = await queries.getInternshipByIdForSync(db, input.internship_id);
@@ -153,7 +167,7 @@ export const createRecord = async (input: RecordInput): Promise<number> => {
       pm_time_in: input.pm_in,
       pm_time_out: input.pm_out,
       break_minutes: input.break_minutes,
-      notes: input.notes?.trim() || null,
+      notes,
     });
     const created = await queries.getTimeRecordByIdForSync(db, id);
     if (!created) throw new Error('The record could not be prepared for synchronization.');
@@ -187,6 +201,7 @@ export const updateRecord = async (id: number, input: Omit<RecordInput, 'interns
   assertRecordableDate(input.date, existing.date);
 
   const durations = resolveDurations(input);
+  const notes = normalizeNotes(input.notes);
 
   const userId = await withDatabaseTransaction(async (txn) => {
     const current = await queries.getTimeRecordByIdForSync(txn, id);
@@ -209,7 +224,7 @@ export const updateRecord = async (id: number, input: Omit<RecordInput, 'interns
       pm_time_in: input.pm_in,
       pm_time_out: input.pm_out,
       break_minutes: input.break_minutes,
-      notes: input.notes?.trim() || null,
+      notes,
     });
     await queries.enqueueSyncMutation(txn, {
       userId: internship.user_id,

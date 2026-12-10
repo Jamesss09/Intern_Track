@@ -120,7 +120,7 @@ export default function ResetPasswordScreen() {
             </Text>
           ) : null}
           <Button
-            label="Update Password"
+            label="Update password"
             onPress={submit}
             loading={busy}
             disabled={!ready}

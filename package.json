@@ -24,6 +24,7 @@
     "expo-notifications": "~58.1.11",
     "expo-print": "~58.0.9",
     "expo-router": "~58.0.35",
+    "expo-secure-store": "~58.0.4",
     "expo-sharing": "~58.0.24",
     "expo-splash-screen": "~58.0.15",
     "expo-sqlite": "~58.0.18",
@@ -33,7 +34,7 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-hook-form": "^7.89.0",
-    "react-native": "0.88.1",
+    "react-native": "0.88.2",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.31.0",
     "zod": "^4.6.7"
@@ -55,7 +56,10 @@
     "typecheck": "tsc --noEmit",
     "lint": "expo lint",
     "test": "jest",
-    "test:watch": "jest --watch"
+    "test:watch": "jest --watch",
+    "verify:env": "node scripts/verify-release-env.mjs",
+    "verify:android": "node scripts/verify-android-config.mjs",
+    "eas-build-pre-install": "node scripts/verify-release-env.mjs"
   },
   "overrides": {
     "@expo/fingerprint": {

@@ -105,6 +105,8 @@ export interface ThemeColors {
   primary: string;
   primaryPressed: string;
   primarySoft: string;
+  /** The third step in the calendar's four-level heatmap. */
+  primarySoftStrong: string;
   primaryOnSoft: string;
   /** Outline for a quiet, low-emphasis button. */
   primaryOutline: string;
@@ -171,6 +173,7 @@ const light: ThemeColors = {
   primary: purple[600],
   primaryPressed: purple[700],
   primarySoft: '#EFE8FB',
+  primarySoftStrong: '#D9C8F5',
   primaryOnSoft: '#4A2A8F',
   /** Outline for a quiet, low-emphasis button. */
   primaryOutline: purple[500],
@@ -231,6 +234,7 @@ const dark: ThemeColors = {
   primary: purpleDark[300],
   primaryPressed: purpleDark[400],
   primarySoft: '#2A2140',
+  primarySoftStrong: '#3B2D5C',
   primaryOnSoft: '#C9B2F5',
   primaryOutline: purpleDark[500],
 

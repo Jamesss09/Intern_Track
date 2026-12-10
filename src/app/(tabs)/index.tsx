@@ -19,7 +19,7 @@ import { LoadingSkeleton } from '@/components/LoadingSkeleton';
 import { ProgressBar } from '@/components/ProgressBar';
 import * as timeRecordService from '@/services/timeRecordService';
 import type { DailyTotal } from '@/services/timeRecordService';
-import { formatHours } from '@/utils/progressCalculator';
+import { formatHoursHuman } from '@/utils/progressCalculator';
 import { formatDateWithWeekday, formatShortDate, formatTimeRange, todayIso } from '@/utils/dateFormatter';
 import { firstNameOf } from '@/utils/nameFormatter';
 import {
@@ -195,7 +195,7 @@ export default function DashboardScreen() {
             message="Add your company, position and required hours, then start logging days."
             action={
               <Link href="/internship-setup" asChild>
-                <Button label="Add OJT Details" onPress={() => {}} />
+                <Button label="Add OJT details" onPress={() => {}} />
               </Link>
             }
           />
@@ -209,12 +209,17 @@ export default function DashboardScreen() {
         </View>
       ) : (
         <>
-          <View style={[styles.card, styles.mainCard, elevation.sm]}>
-            <View style={styles.progressHeader}>
-              <Text style={styles.cardTitle}>Today</Text>
-              <Text style={styles.muted}>{formatDateWithWeekday(todayIso())}</Text>
+          <View style={[styles.card, styles.todayCard, elevation.sm]}>
+            <View style={styles.todayLead}>
+              <Text style={styles.cardKicker}>Today</Text>
+              <Text style={styles.todayDate}>{formatDateWithWeekday(todayIso())}</Text>
+              <Text style={styles.todayKey}>
+                {today ? formatHoursHuman(today.total_hours) : '—'}
+              </Text>
+              <Text style={styles.muted}>
+                {today ? 'logged today' : 'Nothing logged yet today'}
+              </Text>
             </View>
-            <Text style={styles.todayText}>{today ? `${formatHours(today.total_hours)} hrs logged` : 'No hours logged yet'}</Text>
             {restoring ? (
               <Button label="Restoring your days..." onPress={() => {}} disabled fullWidth />
             ) : (
@@ -223,20 +228,33 @@ export default function DashboardScreen() {
               </Link>
             )}
           </View>
+
           <View style={[styles.card, styles.mainCard, elevation.sm]}>
             <View style={styles.progressHeader}>
-              <Text style={styles.cardTitle}>OJT hours</Text>
+              <Text style={styles.cardKicker}>OJT hours</Text>
               <Text style={styles.percent}>{summary.percent.toFixed(0)}%</Text>
+            </View>
+            {/* The number a student opens the app to see is what is left. */}
+            <View style={styles.balanceRow}>
+              <Text style={[styles.balance, summary.isComplete && styles.balanceDone]}>
+                {summary.isComplete ? 'Goal met' : formatHoursHuman(summary.remaining)}
+              </Text>
+              <Text style={styles.balanceLabel}>
+                {summary.isComplete
+                  ? 'All required hours completed'
+                  : `left of ${formatHoursHuman(summary.required)}`}
+              </Text>
             </View>
             <ProgressBar progress={summary.percent} height={10} showLabel={false} />
             <View style={styles.metrics}>
               {([
                 ['Completed', summary.completed],
-                ['Required', summary.required],
-                ['Remaining', summary.remaining],
-              ] as const).map(([label, hours]) => (
+                ['Logged days', summary.dayCount],
+              ] as const).map(([label, value]) => (
                 <View key={label} style={styles.metric}>
-                  <Text style={styles.todayText}>{formatHours(hours)}</Text>
+                  <Text style={styles.metricValue}>
+                    {label === 'Logged days' ? String(value) : formatHoursHuman(value)}
+                  </Text>
                   <Text style={styles.muted}>{label}</Text>
                 </View>
               ))}
@@ -262,7 +280,7 @@ export default function DashboardScreen() {
                       record.time_in,
                       record.time_out,
                     )}`}
-                    value={`${formatHours(record.total_hours)}h`}
+                    value={formatHoursHuman(record.total_hours)}
                     onPress={() => router.push({ pathname: '/add-record', params: { id: String(record.id) } })}
                   />
                 </View>
@@ -345,11 +363,29 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       borderRadius: radius.xl,
       padding: spacing.xl,
     },
-    progressHeader: {
-      flexDirection: 'row',
-      alignItems: 'baseline',
-      justifyContent: 'space-between',
-      gap: spacing.md,
+    todayCard: {
+      marginBottom: spacing.lg,
+      gap: spacing.lg,
+      borderRadius: radius.xl,
+      padding: spacing.xl,
+      borderLeftWidth: 3,
+      borderLeftColor: c.accent,
+    },
+    todayLead: { gap: spacing.xs },
+    cardKicker: {
+      fontSize: fontSize.xs,
+      fontWeight: fontWeight.semibold,
+      color: c.textMuted,
+      letterSpacing: 0.6,
+      textTransform: 'uppercase',
+    },
+    todayDate: { fontSize: fontSize.sm, color: c.textMuted },
+    todayKey: {
+      ...NUMERIC,
+      fontSize: fontSize.display,
+      fontWeight: fontWeight.bold,
+      color: c.text,
+      lineHeight: scaledLine(fontSize.display, 1.1),
     },
     cardTitle: {
       flex: 1,
@@ -357,17 +393,38 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       fontWeight: fontWeight.semibold,
       color: c.text,
     },
+    progressHeader: {
+      flexDirection: 'row',
+      alignItems: 'baseline',
+      justifyContent: 'space-between',
+      gap: spacing.md,
+    },
     percent: {
       ...NUMERIC,
       fontSize: fontSize.lg,
       fontWeight: fontWeight.bold,
       color: c.primary,
     },
+    balanceRow: { gap: spacing.xs },
+    balance: {
+      ...NUMERIC,
+      fontSize: fontSize.display,
+      fontWeight: fontWeight.bold,
+      color: c.text,
+      lineHeight: scaledLine(fontSize.display, 1.1),
+    },
+    balanceDone: { fontSize: fontSize.xxl, color: c.success },
+    balanceLabel: { fontSize: fontSize.sm, color: c.textMuted },
 
     muted: { fontSize: fontSize.sm, color: c.textMuted, flexShrink: 1 },
-    todayText: { ...NUMERIC, fontSize: fontSize.lg, color: c.text, fontWeight: fontWeight.bold },
     metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
     metric: { flexBasis: 68, flexGrow: 1, gap: spacing.xs },
+    metricValue: {
+      ...NUMERIC,
+      fontSize: fontSize.lg,
+      color: c.text,
+      fontWeight: fontWeight.bold,
+    },
 
     activityHeader: {
       flexDirection: 'row',

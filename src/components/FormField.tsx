@@ -10,7 +10,7 @@ import {
   type TextInputProps,
 } from 'react-native';
 import { Controller, type Control, type FieldPath, type FieldValues } from 'react-hook-form';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTheme } from '@/hooks/useTheme';
 import { fontSize, fontWeight, radius, spacing, HIT_SIZE } from '@/constants/theme';
 
@@ -47,6 +47,13 @@ export const FormField = forwardRef<TextInputInstance, FormFieldProps>(function 
    */
   const isMasked = secureTextEntry && !revealed;
 
+  /**
+   * The error is rendered below the input, but a screen reader that already
+   * moved on has no reason to read it. Folding it into the hint means the
+   * message is announced again when the field regains focus.
+   */
+  const spokenHint = [hint, error].filter(Boolean).join('. ') || undefined;
+
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
@@ -65,7 +72,8 @@ export const FormField = forwardRef<TextInputInstance, FormFieldProps>(function 
           // visible `label`, so this is not the only cue of what goes here.
           placeholderTextColor={c.textMuted}
           accessibilityLabel={label}
-          accessibilityHint={hint}
+          accessibilityHint={spokenHint}
+          aria-invalid={!!error}
           secureTextEntry={isMasked}
           {...inputProps}
         />
@@ -102,7 +110,11 @@ export const FormField = forwardRef<TextInputInstance, FormFieldProps>(function 
         ) : null}
       </View>
 
-      {error ? <Text style={styles.error}>{error}</Text> : null}
+      {error ? (
+        <Text style={styles.error} accessibilityLiveRegion="polite">
+          {error}
+        </Text>
+      ) : null}
       {!error && hint ? <Text style={styles.hint}>{hint}</Text> : null}
     </View>
   );

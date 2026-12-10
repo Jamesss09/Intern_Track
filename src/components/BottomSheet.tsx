@@ -63,7 +63,14 @@ export const BottomSheet = ({
         accessibilityLabel="Close"
       />
 
-      <View style={[styles.sheet, elevation.lg, { paddingBottom: insets.bottom + spacing.lg }]}>
+      <View
+        style={[styles.sheet, elevation.lg, { paddingBottom: insets.bottom + spacing.lg }]}
+        // Keeps VoiceOver inside the sheet instead of reading the screen behind
+        // the scrim. Android's modal already blocks interaction, but the
+        // accessibility tree is a separate concern.
+        accessibilityViewIsModal
+        importantForAccessibility="yes"
+      >
         <View style={styles.grabber} />
 
         {title ? <Text style={styles.title}>{title}</Text> : null}

@@ -1,6 +1,5 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
-  Alert,
   Platform,
   Pressable,
   ScrollView,
@@ -10,16 +9,17 @@ import {
   View,
 } from 'react-native';
 import { Link } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import Constants from 'expo-constants';
 import { useApp } from '@/hooks/useApp';
 import { useTheme } from '@/hooks/useTheme';
-import { Button } from '@/components/FormField';
+import { BottomSheet } from '@/components/BottomSheet';
+import { Button, FormField } from '@/components/FormField';
 import { ListRow } from '@/components/ListRow';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { ReminderSettings } from '@/components/ReminderSettings';
 import { formatShortDate } from '@/utils/dateFormatter';
-import { formatHours } from '@/utils/progressCalculator';
+import { formatHoursHuman } from '@/utils/progressCalculator';
 import { contentWidth, fontSize, fontWeight, radius, scaledLine, spacing } from '@/constants/theme';
 
 /**
@@ -49,15 +49,36 @@ export default function SettingsScreen() {
   const { colors: c, elevation, mode, preference, setPreference } = useTheme();
   const styles = useMemo(() => createStyles(c), [c]);
 
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
   const confirmDelete = () => {
-    Alert.alert(
-      'Delete your InternTrack account?',
-      'This permanently deletes your account, OJT details, and logged days from this device and your online account. Save a PDF from Records first if you need a copy.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete permanently', style: 'destructive', onPress: () => void deleteAccount() },
-      ],
-    );
+    // Password re-entry, not just OK/Cancel: an unlocked phone is otherwise
+    // enough to erase a whole term of logs in two taps.
+    setDeletePassword('');
+    setDeleteError(null);
+    setDeleteOpen(true);
+  };
+
+  const submitDelete = async () => {
+    if (!deletePassword) {
+      setDeleteError('Enter your password to confirm.');
+      return;
+    }
+    setDeleteBusy(true);
+    setDeleteError(null);
+    try {
+      await deleteAccount(deletePassword);
+      setDeleteOpen(false);
+    } catch (reason) {
+      setDeleteError(
+        reason instanceof Error ? reason.message : 'Could not delete your account.',
+      );
+    } finally {
+      setDeleteBusy(false);
+    }
   };
 
   const isDark = mode === 'dark';
@@ -115,7 +136,7 @@ export default function SettingsScreen() {
               <ListRow
                 icon="time-outline"
                 label="Required hours"
-                value={`${formatHours(internship.required_hours)} hrs`}
+                value={formatHoursHuman(internship.required_hours)}
               />
               <ListRow
                 icon="calendar-outline"
@@ -128,7 +149,7 @@ export default function SettingsScreen() {
               />
               <Link href="/internship-setup" asChild>
                 <Button
-                  label="Edit OJT Details"
+                  label="Edit OJT details"
                   onPress={() => {}}
                   variant="secondary"
                   fullWidth
@@ -139,7 +160,7 @@ export default function SettingsScreen() {
             <View style={styles.rows}>
               <Text style={styles.muted}>No placement set up yet.</Text>
               <Link href="/internship-setup" asChild>
-                <Button label="Add OJT Details" onPress={() => {}} fullWidth />
+                <Button label="Add OJT details" onPress={() => {}} fullWidth />
               </Link>
             </View>
           )}
@@ -178,7 +199,7 @@ export default function SettingsScreen() {
             `secondary`. Painting both red would flatten the difference between
             ending a session and erasing every logged hour.
           */}
-          <Button label="Delete Account" onPress={confirmDelete} variant="danger" fullWidth />
+          <Button label="Delete account" onPress={confirmDelete} variant="danger" fullWidth />
         </View>
 
         <View style={[styles.card, elevation.sm]}>
@@ -191,6 +212,50 @@ export default function SettingsScreen() {
           </Text>
         </View>
       </ScrollView>
+
+      <BottomSheet
+        visible={deleteOpen}
+        onClose={() => {
+          if (!deleteBusy) setDeleteOpen(false);
+        }}
+        title="Delete your account?"
+        keyboardAware
+      >
+        <View style={styles.sheet}>
+          <Text style={styles.muted}>
+            This permanently deletes your account, OJT details, and logged days from this
+            device and your online account. Save a PDF from Records first if you need a copy.
+          </Text>
+          <FormField
+            label="Password"
+            placeholder="Enter your password"
+            secureTextEntry
+            autoCapitalize="none"
+            autoComplete="current-password"
+            value={deletePassword}
+            onChangeText={(text) => {
+              setDeletePassword(text);
+              setDeleteError(null);
+            }}
+            error={deleteError ?? undefined}
+            editable={!deleteBusy}
+          />
+          <Button
+            label="Delete permanently"
+            onPress={() => void submitDelete()}
+            variant="danger"
+            loading={deleteBusy}
+            fullWidth
+          />
+          <Button
+            label="Cancel"
+            onPress={() => setDeleteOpen(false)}
+            variant="secondary"
+            disabled={deleteBusy}
+            fullWidth
+          />
+        </View>
+      </BottomSheet>
     </View>
   );
 }
@@ -250,4 +315,5 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       fontWeight: fontWeight.medium,
       color: c.primary,
     },
+    sheet: { gap: spacing.md, paddingBottom: spacing.sm },
   });

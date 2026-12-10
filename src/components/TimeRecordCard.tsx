@@ -10,7 +10,7 @@ import {
   formatTimeRange,
 } from '@/utils/dateFormatter';
 import { formatBreak } from '@/utils/progressCalculator';
-import { formatDuration } from '@/utils/timeCalculator';
+import { formatDurationHuman } from '@/utils/timeCalculator';
 
 interface TimeRecordCardProps {
   record: TimeRecord;
@@ -37,10 +37,10 @@ interface TimeRecordCardProps {
  * in words, which is what carries the meaning for a screen reader.
  */
 export const TimeRecordCard = ({ record, onPress, placement }: TimeRecordCardProps) => {
-  const { colors: c, elevation } = useTheme();
+  const { colors: c } = useTheme();
   const styles = useMemo(() => createStyles(c), [c]);
 
-  const hours = formatDuration(record.total_minutes);
+  const hours = formatDurationHuman(record.total_minutes);
   const dateLabel = formatDateWithWeekday(record.date);
 
   /**
@@ -61,7 +61,7 @@ export const TimeRecordCard = ({ record, onPress, placement }: TimeRecordCardPro
     conflict: 'Review changes in Settings',
     synced: '',
   }[record.sync_status];
-  const accessibilityLabel = [dateLabel, `${hours} hours`, status, syncLabel].filter(Boolean).join(', ');
+  const accessibilityLabel = [dateLabel, hours, status, syncLabel].filter(Boolean).join(', ');
 
   const body = (
     <View style={styles.row}>
@@ -102,12 +102,14 @@ export const TimeRecordCard = ({ record, onPress, placement }: TimeRecordCardPro
     </View>
   );
 
+  /**
+   * A ledger row, not a card. The Records screen already closes each month
+   * with a total; boxing every entry separately turned one month into a stack
+   * of floating cards and hid the fact that the rows add up to that total.
+   */
   if (!onPress) {
     return (
-      <View
-        style={[styles.card, elevation.sm]}
-        accessibilityLabel={accessibilityLabel}
-      >
+      <View style={styles.card} accessibilityLabel={accessibilityLabel}>
         {body}
       </View>
     );
@@ -115,7 +117,7 @@ export const TimeRecordCard = ({ record, onPress, placement }: TimeRecordCardPro
 
   return (
     <Pressable
-      style={({ pressed }) => [styles.card, elevation.sm, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.card, pressed && styles.pressed]}
       onPress={() => onPress(record)}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
@@ -129,15 +131,13 @@ export const TimeRecordCard = ({ record, onPress, placement }: TimeRecordCardPro
 const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
   StyleSheet.create({
     card: {
-      backgroundColor: c.surface,
-      borderWidth: StyleSheet.hairlineWidth,
-      borderColor: c.border,
-      borderRadius: radius.lg,
-      padding: spacing.lg,
+      paddingVertical: spacing.md,
+      paddingHorizontal: spacing.xs,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: c.border,
     },
     pressed: {
       backgroundColor: c.surfaceAlt,
-      borderColor: c.borderStrong,
     },
     row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
     body: { flex: 1, gap: spacing.xs },

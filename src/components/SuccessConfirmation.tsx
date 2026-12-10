@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { BottomSheet } from '@/components/BottomSheet';
 import { Button } from '@/components/FormField';
 import { useReduceMotion } from '@/hooks/useReduceMotion';

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { withBuildProperties } from 'expo-build-properties';
 import type { ExportedConfig } from 'expo/config-plugins';
 import appConfig from '../../app.json';
+import easConfig from '../../eas.json';
 import packageJson from '../../package.json';
 
 const KEEP_WORK_DATABASE = '-keep class androidx.work.impl.WorkDatabase_Impl { *; }';
@@ -78,6 +79,39 @@ describe('Android release startup configuration', () => {
     expect(contents).toContain(KEEP_WORK_DATABASE);
     expect(contents.split(KEEP_WORK_DATABASE)).toHaveLength(2);
     expect(contents).toBe(firstResult);
+  });
+
+  it('disables Android backups and blocks permissions the app never uses', () => {
+    const { android } = appConfig.expo;
+    expect(android.allowBackup).toBe(false);
+    // Android 13+ will not deliver a notification without this declared.
+    expect(android.permissions).toContain('android.permission.POST_NOTIFICATIONS');
+    expect(android.blockedPermissions).toEqual(expect.arrayContaining([
+      'android.permission.READ_EXTERNAL_STORAGE',
+      'android.permission.WRITE_EXTERNAL_STORAGE',
+      'android.permission.SYSTEM_ALERT_WINDOW',
+    ]));
+
+    const fileSystem = appConfig.expo.plugins.find(
+      (plugin) => Array.isArray(plugin) && plugin[0] === 'expo-file-system',
+    );
+    if (!Array.isArray(fileSystem)) throw new Error('expo-file-system plugin missing');
+    expect(fileSystem[1]).toMatchObject({
+      enableFileSharing: false,
+      supportsOpeningDocumentsInPlace: false,
+    });
+  });
+
+  it('ships a notification icon and lets EAS produce an app bundle', () => {
+    const notifications = appConfig.expo.plugins.find(
+      (plugin) => Array.isArray(plugin) && plugin[0] === 'expo-notifications',
+    );
+    if (!Array.isArray(notifications)) throw new Error('expo-notifications plugin missing');
+    expect(notifications[1]).toMatchObject({
+      icon: './assets/android-icon-monochrome.png',
+      color: '#6B3FC4',
+    });
+    expect(easConfig.build.production.android?.buildType).toBe('app-bundle');
   });
 
   it('preserves minimum Android SDK 24 in the generated Gradle properties', async () => {

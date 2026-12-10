@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTheme } from '@/hooks/useTheme';
 import { buildMonthCells, monthLabel, todayIso } from '@/utils/dateFormatter';
 import { RESTRICTION_HINT } from '@/utils/dateRestriction';

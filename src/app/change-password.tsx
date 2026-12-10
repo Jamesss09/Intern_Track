@@ -7,7 +7,7 @@ import {
   View,
 } from 'react-native';
 import { router } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -150,7 +150,7 @@ export default function ChangePasswordScreen() {
           </View>
 
           <View style={styles.actions}>
-            <Button label="Update Password" onPress={onSubmit} loading={busy} fullWidth />
+            <Button label="Update password" onPress={onSubmit} loading={busy} fullWidth />
             <Button
               label="Cancel"
               onPress={() => router.back()}

@@ -99,7 +99,8 @@ export function ActivityField({ value, onChange, saveLabel }: ActivityFieldProps
             numberOfLines={5}
             style={styles.input}
             placeholder="For example: Built the enrollment form and tested it with sample records."
-            hint={`This activity is saved when you tap ${saveLabel}.`}
+            hint={`This activity is saved when you tap ${saveLabel}. Up to 4,000 characters.`}
+            maxLength={4000}
             autoCapitalize="sentences"
             textAlignVertical="top"
           />

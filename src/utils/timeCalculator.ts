@@ -49,6 +49,25 @@ export const formatDuration = (minutes: number): string => {
 };
 
 /**
+ * A duration a person reads, not a time on a clock: `8h 30m`, `8h`, `45m`.
+ *
+ * `formatDuration` stays the official `H:MM` used by the TMC form, where a
+ * colon is the school's format. In the app, `8:30` beside a time pair
+ * `08:00–12:00` is genuinely ambiguous, and appending "hrs" to it produced
+ * "8:30 hrs". This is the display format for every in-app total.
+ */
+export const formatDurationHuman = (minutes: number): string => {
+  const rounded = Math.round(Math.abs(minutes));
+  const hours = Math.floor(rounded / MINUTES_PER_HOUR);
+  const remainder = rounded % MINUTES_PER_HOUR;
+  const sign = minutes < 0 && rounded !== 0 ? '-' : '';
+
+  if (hours === 0) return `${sign}${remainder}m`;
+  if (remainder === 0) return `${sign}${hours}h`;
+  return `${sign}${hours}h ${remainder}m`;
+};
+
+/**
  * Duration in minutes worked, after removing the unpaid break.
  *
  *   total = (minutes(out) - minutes(in) + 1440) mod 1440 - break
@@ -183,9 +202,23 @@ export const computeSessionMinutes = (
  * database as a real total.
  */
 export const computeDayMinutes = (sessions: DaySessions, breakMinutes = 0): number => {
-  const worked =
-    computeSessionMinutes(sessions.am_in, sessions.am_out, 'AM') +
-    computeSessionMinutes(sessions.pm_in, sessions.pm_out, 'PM');
+  const amMinutes = computeSessionMinutes(sessions.am_in, sessions.am_out, 'AM');
+  const pmMinutes = computeSessionMinutes(sessions.pm_in, sessions.pm_out, 'PM');
+
+  // Each session can be internally valid and still describe the same clock
+  // hours: AM 08:00–12:00 plus PM 10:00–14:00 used to be added into eight
+  // hours. The form's AM/PM order is the rule, and the server enforces the same
+  // ordering. An overnight AM session (22:00–02:00) is still allowed when the
+  // PM session starts after its end.
+  if (amMinutes > 0 && pmMinutes > 0) {
+    const amOut = timeToMinutes(sessions.am_out as string);
+    const pmIn = timeToMinutes(sessions.pm_in as string);
+    if (amOut !== null && pmIn !== null && pmIn < amOut) {
+      throw new TimeCalculationError('PM time in must be after the AM time out');
+    }
+  }
+
+  const worked = amMinutes + pmMinutes;
 
   if (worked === 0) {
     throw new TimeCalculationError('Enter at least one session — AM or PM time in and time out');

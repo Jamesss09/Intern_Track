@@ -1,24 +1,27 @@
 /**
  * The single Supabase client used by the mobile app.
  *
- * Expo SDK 58 provides a SQLite-backed `localStorage` implementation. Supabase
- * stores its refresh token there, which keeps a user signed in across app
- * launches without introducing a second persistence library.
+ * The session is kept in the platform keystore, not in the SQLite-backed
+ * `localStorage` that Supabase uses by default. See `sessionStorage.ts` for the
+ * migration path and chunking rules.
  */
 
 import 'expo-sqlite/localStorage/install';
 
 import { AppState, Platform } from 'react-native';
 import { createClient } from '@supabase/supabase-js';
+import { createSessionStorage, readStoredAuthUserId as readUserId } from './sessionStorage';
 import { readSupabaseConfig } from './supabaseConfig';
 
 const config = readSupabaseConfig();
 // Keep the SDK's existing key so installed apps retain their saved session.
 const storageKey = `sb-${new URL(config.url).hostname.split('.')[0]}-auth-token`;
 
+const sessionStorage = createSessionStorage(storageKey, localStorage);
+
 export const supabase = createClient(config.url, config.publishableKey, {
   auth: {
-    storage: localStorage,
+    storage: sessionStorage,
     storageKey,
     autoRefreshToken: true,
     persistSession: true,
@@ -37,19 +40,7 @@ export const supabase = createClient(config.url, config.publishableKey, {
  * can return it. Read only its saved identity for access to the local cache.
  * This does not create a session or make a token available to callers.
  */
-export const readStoredAuthUserId = (): string | null => {
-  const raw = localStorage.getItem(storageKey);
-  if (!raw) return null;
-
-  try {
-    const session = JSON.parse(raw);
-    if (!session?.access_token || !session.refresh_token) return null;
-    const id = session.user?.id;
-    return typeof id === 'string' && id.length > 0 ? id : null;
-  } catch {
-    return null;
-  }
-};
+export const readStoredAuthUserId = (): string | null => readUserId(storageKey, localStorage);
 
 /*
  * On native, pause the refresh timer while the app is in the background and

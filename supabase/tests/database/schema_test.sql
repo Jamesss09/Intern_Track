@@ -107,6 +107,15 @@ select ok(
   not has_table_privilege('authenticated', 'public.time_records', 'delete'),
   'authenticated users cannot hard-delete time records'
 );
+select ok(
+  exists (
+    select 1
+      from pg_constraint
+     where conrelid = 'public.time_records'::regclass
+       and conname = 'time_records_session_order'
+  ),
+  'time_records rejects a PM session that starts before AM ends'
+);
 
 select * from finish();
 rollback;

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { BottomSheet } from '@/components/BottomSheet';
 import { Button } from '@/components/FormField';
 import { useTheme } from '@/hooks/useTheme';
@@ -10,8 +10,8 @@ import {
   buildMonthWeeks, formatDateWithWeekday, formatDayOfMonth, formatMonthAbbrev, formatTimeRange,
   monthLabel, monthsOfYear, shiftMonthIso, startOfMonthIso, todayIso,
 } from '@/utils/dateFormatter';
-import { formatDuration } from '@/utils/timeCalculator';
-import { fontSize, fontWeight, NUMERIC, radius, spacing } from '@/constants/theme';
+import { formatDurationHuman } from '@/utils/timeCalculator';
+import { fontSize, fontWeight, HIT_SIZE, NUMERIC, radius, spacing } from '@/constants/theme';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -89,7 +89,7 @@ export function ActivityCalendar({
     setDetailsDate(date);
   };
 
-  const fills = [c.surfaceAlt, c.primarySoft, c.primarySoft, c.primary];
+  const fills = [c.surfaceAlt, c.primarySoft, c.primarySoftStrong, c.primary];
 
   return (
     <View style={styles.calendar}>
@@ -126,7 +126,7 @@ export function ActivityCalendar({
             if (!date) return <View key={`blank-${row}-${column}`} style={[styles.cell, styles.blank]} />;
             const minutes = minutesByDay.get(date) ?? 0;
             const level = minutes === 0 ? 0 : minutes < 120 ? 1 : minutes < 360 ? 2 : 3;
-            const label = minutes ? `${formatDuration(minutes)} hours logged` : 'No hours logged';
+            const label = minutes ? `${formatDurationHuman(minutes)} logged` : 'No hours logged';
             return (
               <Pressable key={date} onPress={() => openDay(date)}
                 accessibilityRole="button"
@@ -135,7 +135,7 @@ export function ActivityCalendar({
                 accessibilityState={{ selected: date === selected }}
                 style={[styles.cell, {
                   backgroundColor: fills[level],
-                  borderColor: date === selected ? c.text : level === 2 ? c.primary : 'transparent',
+                  borderColor: date === selected ? c.text : 'transparent',
                 }]}
               >
                 <Text
@@ -150,7 +150,9 @@ export function ActivityCalendar({
           })}
         </View>
       ))}
-      <Text style={[styles.legend, { color: c.textMuted }]}>Stronger color means more hours. Tap a day to see its details.</Text>
+      <Text style={[styles.legend, { color: c.textMuted }]}>
+        Darker means more hours: 0h, under 2h, 2–6h, 6h+. Tap a day to see its details.
+      </Text>
 
       <BottomSheet
         visible={detailsDate !== null}
@@ -170,7 +172,7 @@ export function ActivityCalendar({
             ) : (
               <>
                 <View style={[styles.total, { backgroundColor: c.primarySoft }]}>
-                  <Text style={[styles.totalValue, { color: c.primaryOnSoft }]}>{formatDuration(detailsMinutes)}</Text>
+                  <Text style={[styles.totalValue, { color: c.primaryOnSoft }]}>{formatDurationHuman(detailsMinutes)}</Text>
                   <Text style={[styles.totalLabel, { color: c.primaryOnSoft }]}>hours logged</Text>
                 </View>
 
@@ -271,16 +273,16 @@ export function ActivityCalendar({
 const styles = StyleSheet.create({
   calendar: { gap: spacing.sm },
   header: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
-  arrow: { width: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  arrow: { width: HIT_SIZE, minHeight: HIT_SIZE, alignItems: 'center', justifyContent: 'center' },
   monthButton: {
-    flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center',
+    flex: 1, minHeight: HIT_SIZE, flexDirection: 'row', alignItems: 'center',
     justifyContent: 'center', gap: spacing.xs,
   },
   month: { textAlign: 'center', fontSize: fontSize.md, fontWeight: fontWeight.semibold },
   row: { flexDirection: 'row', gap: spacing.xs },
   weekday: { flex: 1, textAlign: 'center', fontSize: fontSize.xs },
   cell: {
-    flex: 1, minWidth: 0, minHeight: 44, alignItems: 'center', justifyContent: 'center',
+    flex: 1, minWidth: 0, minHeight: HIT_SIZE, alignItems: 'center', justifyContent: 'center',
     borderRadius: radius.sm, borderWidth: 1,
   },
   blank: { borderColor: 'transparent' },
@@ -292,7 +294,7 @@ const styles = StyleSheet.create({
   year: { ...NUMERIC, minWidth: 84, textAlign: 'center', fontSize: fontSize.lg, fontWeight: fontWeight.bold },
   monthGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   monthOption: {
-    width: '30%', minHeight: 44, alignItems: 'center', justifyContent: 'center',
+    width: '30%', minHeight: HIT_SIZE, alignItems: 'center', justifyContent: 'center',
     borderRadius: radius.md, borderWidth: 1,
   },
   monthOptionText: { fontSize: fontSize.sm, fontWeight: fontWeight.semibold },

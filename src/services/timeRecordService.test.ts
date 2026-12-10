@@ -124,3 +124,17 @@ describe('duplicate day protection', () => {
     });
   });
 });
+
+describe('server limits', () => {
+  it('refuses a note the cloud would reject, instead of retrying forever', async () => {
+    await expect(createRecord(day({ notes: 'x'.repeat(4001) }))).rejects.toThrow(/4,000/);
+    await expect(queries.listTimeRecords(testDb.db, 1)).resolves.toHaveLength(0);
+  });
+
+  it('rejects overlapping AM and PM sessions before writing', async () => {
+    await expect(
+      createRecord(day({ am_in: '08:00', am_out: '12:00', pm_in: '11:00', pm_out: '15:00' })),
+    ).rejects.toThrow(/after the AM time out/i);
+    await expect(queries.listTimeRecords(testDb.db, 1)).resolves.toHaveLength(0);
+  });
+});

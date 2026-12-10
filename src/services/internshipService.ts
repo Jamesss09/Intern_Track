@@ -20,13 +20,25 @@ export interface CreateInternshipInput {
   end_date?: string | null;
 }
 
-export const createInternship = async (input: CreateInternshipInput): Promise<number> => {
-  if (!(input.required_hours > 0)) {
-    throw new Error('Required hours must be greater than zero.');
+const assertPlacementFields = (
+  fields: Pick<CreateInternshipInput, 'company_name' | 'position' | 'required_hours' | 'start_date' | 'end_date'>,
+): void => {
+  if (fields.company_name.trim().length < 1 || fields.company_name.trim().length > 200) {
+    throw new Error('Keep the company name between 1 and 200 characters.');
   }
-  if (input.end_date && input.end_date < input.start_date) {
+  if (fields.position.trim().length < 1 || fields.position.trim().length > 120) {
+    throw new Error('Keep your position between 1 and 120 characters.');
+  }
+  if (!(fields.required_hours > 0) || fields.required_hours > 10000) {
+    throw new Error('Required hours must be between 1 and 10,000.');
+  }
+  if (fields.end_date && fields.end_date < fields.start_date) {
     throw new Error('The end date cannot be before the start date.');
   }
+};
+
+export const createInternship = async (input: CreateInternshipInput): Promise<number> => {
+  assertPlacementFields(input);
 
   const row: NewInternship = {
     user_id: input.user_id,
@@ -82,12 +94,7 @@ export const updateInternship = async (
   id: number,
   fields: Omit<CreateInternshipInput, 'user_id'>,
 ): Promise<void> => {
-  if (!(fields.required_hours > 0)) {
-    throw new Error('Required hours must be greater than zero.');
-  }
-  if (fields.end_date && fields.end_date < fields.start_date) {
-    throw new Error('The end date cannot be before the start date.');
-  }
+  assertPlacementFields(fields);
 
   const userId = await withDatabaseTransaction(async (db) => {
     const existing = await queries.getInternshipByIdForSync(db, id);

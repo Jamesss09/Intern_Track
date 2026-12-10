@@ -17,9 +17,10 @@ import type { User } from '@/types';
 import { getDatabase, withDatabaseTransaction } from '@/database/database';
 import * as queries from '@/database/queries';
 import { readStoredAuthUserId, supabase } from '@/lib/supabase';
-import { verifyPassword } from '@/utils/passwordHasher';
+import { hashPassword, needsRehash, verifyPassword } from '@/utils/passwordHasher';
 import { computeLockout, secondsUntil } from '@/utils/rateLimiter';
 import { requestSync } from '@/services/syncScheduler';
+import { purgeLocalAccountFiles } from '@/services/localDataService';
 
 export type RegisterInput = {
   email: string;
@@ -41,6 +42,7 @@ export type AuthActionResult =
 
 const AUTH_CALLBACK_URL = 'interntrack://auth/callback';
 const PASSWORD_RESET_URL = 'interntrack://reset-password';
+const AUTH_REDIRECTS = new Set([AUTH_CALLBACK_URL, PASSWORD_RESET_URL]);
 const TOO_MANY_HEAD = 'Too many attempts.';
 
 export const AUTH_ERRORS = {
@@ -151,6 +153,17 @@ const verifyLegacyPassword = async (user: User, password: string): Promise<void>
     await queries.recordFailedAttempt(db, next.retryAfterSeconds);
     if (next.locked) throw new TooManyAttemptsError(next.retryAfterSeconds);
     throw new Error(AUTH_ERRORS.invalidCredentials);
+  }
+
+  // This is the only moment the plaintext password is available to upgrade a
+  // hash written by an older build. The link path clears the hash anyway, but a
+  // failed cloud sign-in should still leave the local account stronger.
+  if (needsRehash(user.password_hash)) {
+    try {
+      await queries.updateUserPasswordHash(db, user.id, await hashPassword(password));
+    } catch {
+      // A failed upgrade must not turn a correct password into a sign-in error.
+    }
   }
 
   await queries.clearAuthAttempts(db);
@@ -329,6 +342,12 @@ export const login = async (emailInput: string, password: string): Promise<AuthA
   const db = await getDatabase();
   const local = await queries.getUserByEmail(db, email);
 
+  // The backoff predates cloud accounts and lived only on the legacy path.
+  // Once a profile was linked, Supabase's per-IP limit was the only throttle.
+  const attempts = await queries.getAuthAttemptState(db);
+  const lockedFor = secondsUntil(attempts.locked_until, new Date());
+  if (lockedFor > 0) throw new TooManyAttemptsError(lockedFor);
+
   // A null Auth UUID identifies a pre-Supabase account. Its old password is a
   // required part of the claim and is checked before any cloud account can be
   // associated with the local records.
@@ -338,10 +357,20 @@ export const login = async (emailInput: string, password: string): Promise<AuthA
 
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
   if (!error && data.user) {
+    await queries.clearAuthAttempts(db);
     return {
       status: 'authenticated',
       user: await hydrateAuthenticatedUser(data.user),
     };
+  }
+
+  if (
+    isAuthApiError(error) &&
+    (error.code === 'invalid_credentials' || error.code === 'user_not_found')
+  ) {
+    const next = computeLockout(attempts.failed_count + 1, attempts.locked_until, new Date());
+    await queries.recordFailedAttempt(db, next.retryAfterSeconds);
+    if (next.locked) throw new TooManyAttemptsError(next.retryAfterSeconds);
   }
 
   if (isAuthApiError(error) && error.code === 'email_not_confirmed') {
@@ -447,10 +476,24 @@ export const completeAuthRedirect = async (url: string): Promise<void> => {
     throw new Error('This email link is invalid. Request a new one and try again.');
   }
 
+  // `useLinkingURL` is also fed by every `https` link and by any other app that
+  // can open the scheme. Exchanging an arbitrary `code` would sign this device
+  // into whoever minted it, so only the two redirects Supabase is configured to
+  // use are accepted. `interntrack://reset-password` parses with the route in
+  // the host, hence host + path rather than `origin`.
+  const target = `${parsed.protocol}//${parsed.host}${parsed.pathname}`.replace(/\/+$/, '');
+  if (!AUTH_REDIRECTS.has(target)) {
+    throw new Error('This email link is invalid. Request a new one and try again.');
+  }
+
   const fragment = new URLSearchParams(parsed.hash.replace(/^#/, ''));
   const read = (name: string) => parsed.searchParams.get(name) ?? fragment.get(name);
-  const redirectError = read('error_description') ?? read('error');
-  if (redirectError) throw new Error(redirectError);
+  // Never render `error_description`: any app or browser can open the scheme
+  // with arbitrary text ("Your account is locked, call this number"), and the
+  // app's own error UI would present it as trustworthy.
+  if (read('error') || read('error_code')) {
+    throw new Error('This email link has expired or was already used. Request a new one.');
+  }
 
   const code = read('code');
   if (!code) {
@@ -504,10 +547,29 @@ export const updateProfile = async (
  * function, then removes its SQLite cache. No privileged key is present in the
  * app; the function derives the target UUID solely from `auth.uid()`.
  */
-export const deleteAccount = async (id: number): Promise<void> => {
+export const deleteAccount = async (id: number, password: string): Promise<void> => {
   const db = await getDatabase();
   const user = await queries.getUserById(db, id);
   if (!user?.auth_user_id) throw new Error('This profile is not connected to Supabase Auth.');
+
+  // An unlocked phone must not be enough to permanently delete a term of work.
+  // Re-proving the password also refreshes the JWT used by the calls below.
+  const verified = await supabase.auth.signInWithPassword({ email: user.email, password });
+  if (verified.error) {
+    // A wrong password and a dead connection are different problems; both
+    // previously read as "that is not your password", sending people to reset a
+    // password that was correct.
+    if (
+      isAuthApiError(verified.error) &&
+      (verified.error.code === 'invalid_credentials' || verified.error.code === 'user_not_found')
+    ) {
+      throw new Error(AUTH_ERRORS.currentPasswordWrong);
+    }
+    throw authError(verified.error, AUTH_ERRORS.currentPasswordWrong);
+  }
+  if (verified.data.user?.id !== user.auth_user_id) {
+    throw new Error(AUTH_ERRORS.currentPasswordWrong);
+  }
 
   // Storage objects are not database rows and do not cascade from auth.users.
   // Remove the owner-scoped object while the caller's JWT is still valid.
@@ -520,6 +582,10 @@ export const deleteAccount = async (id: number): Promise<void> => {
 
   const { error } = await supabase.rpc('delete_own_account');
   if (error) throw new Error('Could not delete your cloud account. Please try again.');
+
+  // The cloud account is gone at this point. Files are best-effort so a locked
+  // export cannot keep the app signed in to a deleted account.
+  await purgeLocalAccountFiles(id, user.avatar_path);
 
   await queries.deleteUser(db, id);
   const signedOut = await supabase.auth.signOut({ scope: 'local' });

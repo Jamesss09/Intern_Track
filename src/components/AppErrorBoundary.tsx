@@ -34,9 +34,9 @@ export class AppErrorBoundary extends Component<Props, State> {
     return (
       <View style={styles.screen}>
         <Text style={styles.title}>InternTrack hit an unexpected error</Text>
-        <Text style={styles.body}>
-          Your records remain stored locally. Try reopening this screen. If the problem returns,
-          send the reference below to the pilot coordinator.
+        <Text style={styles.body} accessibilityLiveRegion="polite">
+          Your records are still saved on this device. Try reopening the screen. If the
+          problem keeps happening, include the reference below when you report it.
         </Text>
         <Text selectable style={styles.reference}>
           Session reference: {Constants.sessionId.slice(0, 8)}
