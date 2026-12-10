@@ -1,0 +1,16 @@
+{
+  "name": "InternTrack",
+  "short_name": "InternTrack",
+  "description": "Log AM and PM OJT sessions, track remaining hours, and export the official TMC form.",
+  "start_url": "/",
+  "display": "browser",
+  "background_color": "#131318",
+  "theme_color": "#131318",
+  "icons": [
+    {
+      "src": "assets/icon-128.png",
+      "sizes": "128x128",
+      "type": "image/png"
+    }
+  ]
+}
