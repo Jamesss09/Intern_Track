@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://interntrack-apk.vercel.app/sitemap.xml
