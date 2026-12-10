@@ -11,7 +11,7 @@ import {
   monthLabel, monthsOfYear, shiftMonthIso, startOfMonthIso, todayIso,
 } from '@/utils/dateFormatter';
 import { formatDurationHuman } from '@/utils/timeCalculator';
-import { cappedFontSize, fontSize, fontWeight, HIT_SIZE, NUMERIC, radius, spacing } from '@/constants/theme';
+import { fontSize, fontWeight, HIT_SIZE, NUMERIC, radius, spacing } from '@/constants/theme';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -118,7 +118,6 @@ export function ActivityCalendar({
           <Text
             key={day}
             allowFontScaling={false}
-            numberOfLines={1}
             style={[styles.weekday, { color: c.textMuted }]}
           >
             {day}
@@ -145,7 +144,6 @@ export function ActivityCalendar({
               >
                 <Text
                   allowFontScaling={false}
-                  numberOfLines={1}
                   style={[styles.day, { color: level === 3 ? c.onPrimary : c.text }]}
                 >
                   {formatDayOfMonth(date)}
@@ -285,16 +283,29 @@ const styles = StyleSheet.create({
   },
   month: { textAlign: 'center', fontSize: fontSize.md, fontWeight: fontWeight.semibold },
   row: { flexDirection: 'row', gap: spacing.xs },
-  // Sized manually and with native scaling off: `maxFontSizeMultiplier` measures
-  // at the uncapped scale on Android, which ellipsized two-digit days. See
-  // `cappedFontSize`.
-  weekday: { flex: 1, textAlign: 'center', fontSize: cappedFontSize(fontSize.xs) },
+  /**
+   * Fixed sizes, native scaling off, and no `numberOfLines`.
+   *
+   * Android's Fabric renderer can measure a `Text` at the system font scale
+   * even when it draws at the requested size, so a single line that is only two
+   * digits wide was still being ellipsized to `…` in a cell wide enough for it.
+   * A fixed size keeps the glyphs small, and removing `numberOfLines` removes
+   * the ellipsis path entirely; the cell's accessible label already announces
+   * the full date.
+   */
+  weekday: { flex: 1, textAlign: 'center', fontSize: fontSize.xs },
   cell: {
     flex: 1, minWidth: 0, minHeight: HIT_SIZE, alignItems: 'center', justifyContent: 'center',
     borderRadius: radius.sm, borderWidth: 1,
   },
   blank: { borderColor: 'transparent' },
-  day: { fontSize: cappedFontSize(fontSize.sm), fontWeight: fontWeight.medium },
+  day: {
+    width: '100%',
+    textAlign: 'center',
+    fontSize: fontSize.sm,
+    lineHeight: 16,
+    fontWeight: fontWeight.medium,
+  },
   legend: { fontSize: fontSize.xs },
 
   picker: { gap: spacing.md, paddingBottom: spacing.sm },

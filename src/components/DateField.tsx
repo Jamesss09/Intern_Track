@@ -12,7 +12,7 @@ import {
   startOfMonthIso,
   todayIso,
 } from '@/utils/dateFormatter';
-import { cappedFontSize, fontSize, fontWeight, HIT_SIZE, radius, scaledLine, spacing } from '@/constants/theme';
+import { fontSize, fontWeight, HIT_SIZE, radius, scaledLine, spacing } from '@/constants/theme';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 
@@ -141,7 +141,7 @@ export const DateField = ({
 
           <View style={styles.grid}>
             {WEEKDAYS.map((weekday) => (
-              <Text key={weekday} style={styles.weekday} allowFontScaling={false} numberOfLines={1}>
+              <Text key={weekday} style={styles.weekday} allowFontScaling={false}>
                 {weekday}
               </Text>
             ))}
@@ -167,7 +167,6 @@ export const DateField = ({
                   >
                     <Text
                       allowFontScaling={false}
-                      numberOfLines={1}
                       style={[
                         styles.day,
                         isSelected && styles.daySelectedText,
@@ -264,11 +263,11 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       color: c.text,
     },
     grid: { flexDirection: 'row', flexWrap: 'wrap' },
+    /** Fixed and unscaled: see the ellipsis note in `ActivityCalendar`. */
     weekday: {
       width: '14.2857%',
       textAlign: 'center',
-      // Native scaling off + a manual cap; see `cappedFontSize`.
-      fontSize: cappedFontSize(fontSize.xs),
+      fontSize: fontSize.xs,
       color: c.textMuted,
       paddingVertical: spacing.xs,
     },
@@ -281,7 +280,13 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
     },
     daySelected: { backgroundColor: c.primary },
     dayDisabled: { opacity: 0.35 },
-    day: { fontSize: cappedFontSize(fontSize.sm), color: c.text, fontWeight: fontWeight.medium },
+    day: {
+      width: '100%',
+      textAlign: 'center',
+      fontSize: fontSize.sm,
+      color: c.text,
+      fontWeight: fontWeight.medium,
+    },
     daySelectedText: { color: c.onPrimary, fontWeight: fontWeight.bold },
     dayDisabledText: { color: c.textSubtle },
     actions: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.sm },

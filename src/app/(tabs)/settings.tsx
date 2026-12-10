@@ -10,6 +10,7 @@ import {
 } from 'react-native';
 import { Link } from 'expo-router';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import * as Application from 'expo-application';
 import Constants from 'expo-constants';
 import { useApp } from '@/hooks/useApp';
 import { useTheme } from '@/hooks/useTheme';
@@ -30,11 +31,18 @@ import { contentWidth, fontSize, fontWeight, radius, scaledLine, spacing } from 
 const DEVELOPER_NAME = 'James Carl Enquig';
 
 /**
- * `expoConfig` is `ExpoConfig & { hostUri } | null` on `NativeConstants` in SDK
- * 57, and `version` is optional within it, so this is a double-nullable read
- * with a real fallback rather than a defensive cast.
+ * The visible version string.
+ *
+ * `expoConfig.version` is the same in every preview build until the version is
+ * bumped, so it cannot distinguish build 16 from build 17 on a tester's phone.
+ * The native build number can, and that is what a support report needs. Both
+ * native fields are null in Expo Go, where the embedded config is the only
+ * source.
  */
-const APP_VERSION = Constants.expoConfig?.version ?? 'Unknown';
+const APP_VERSION =
+  Application.nativeApplicationVersion ?? Constants.expoConfig?.version ?? 'Unknown';
+const APP_BUILD = Application.nativeBuildVersion;
+const APP_VERSION_LABEL = APP_BUILD ? `${APP_VERSION} (${APP_BUILD})` : APP_VERSION;
 
 /**
  * Everything that is not the student's identity or their own hours.
@@ -206,7 +214,7 @@ export default function SettingsScreen() {
           <Text style={styles.cardTitle}>About</Text>
           <ListRow icon="information-circle-outline" label="App" value="InternTrack" />
           <ListRow icon="person-outline" label="Developer" value={DEVELOPER_NAME} />
-          <ListRow icon="pricetag-outline" label="Version" value={APP_VERSION} />
+          <ListRow icon="pricetag-outline" label="Version" value={APP_VERSION_LABEL} />
           <Text style={styles.muted}>
             Log your OJT hours and save school forms, even offline.
           </Text>

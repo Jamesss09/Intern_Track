@@ -22,9 +22,9 @@ interface TimePickerFieldProps {
   /**
    * Whether this field can be left empty.
    *
-   * An afternoon-only shift is ordinary, so the PM fields are optional. The
-   * button still says "Set" rather than being hidden, because a field a student
-   * cannot see is a field they will not look for.
+   * A morning-only or afternoon-only shift is ordinary, so both the AM and PM
+   * fields are optional. The button still says "Set" rather than being hidden,
+   * because a field a student cannot see is a field they will not look for.
    */
   optional?: boolean;
   disabled?: boolean;

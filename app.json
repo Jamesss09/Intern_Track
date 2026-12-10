@@ -2,7 +2,7 @@
   "expo": {
     "name": "InternTrack",
     "slug": "interntrack",
-    "version": "2.1.1",
+    "version": "2.1.2",
     "scheme": "interntrack",
     "orientation": "portrait",
     "icon": "./assets/icon.png",

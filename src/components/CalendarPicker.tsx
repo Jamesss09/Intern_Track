@@ -4,7 +4,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTheme } from '@/hooks/useTheme';
 import { buildMonthCells, monthLabel, todayIso } from '@/utils/dateFormatter';
 import { RESTRICTION_HINT } from '@/utils/dateRestriction';
-import { cappedFontSize, fontSize, fontWeight, radius, spacing, HIT_SIZE } from '@/constants/theme';
+import { fontSize, fontWeight, radius, spacing, HIT_SIZE } from '@/constants/theme';
 
 /** Monday-first, matching the app's `en-GB` date formatting elsewhere. */
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
@@ -59,7 +59,7 @@ export const CalendarPicker = ({ selected, onSelect, today = todayIso() }: Calen
       <View style={styles.grid}>
         {WEEKDAYS.map((label) => (
           <View key={label} style={styles.cell}>
-            <Text style={styles.weekday} allowFontScaling={false} numberOfLines={1}>
+            <Text style={styles.weekday} allowFontScaling={false}>
               {label}
             </Text>
           </View>
@@ -104,7 +104,6 @@ export const CalendarPicker = ({ selected, onSelect, today = todayIso() }: Calen
               >
                 <Text
                   allowFontScaling={false}
-                  numberOfLines={1}
                   style={[
                     styles.dayText,
                     !isEnabled && styles.dayTextDisabled,
@@ -151,9 +150,9 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
+    /** Fixed and unscaled: see the ellipsis note in `ActivityCalendar`. */
     weekday: {
-      // Native scaling off + a manual cap; see `cappedFontSize`.
-      fontSize: cappedFontSize(fontSize.xs),
+      fontSize: fontSize.xs,
       fontWeight: fontWeight.semibold,
       color: c.textMuted,
     },
@@ -171,7 +170,9 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
       borderColor: c.borderStrong,
     },
     dayText: {
-      fontSize: cappedFontSize(fontSize.md),
+      width: '100%',
+      textAlign: 'center',
+      fontSize: fontSize.md,
       fontWeight: fontWeight.medium,
       color: c.text,
     },

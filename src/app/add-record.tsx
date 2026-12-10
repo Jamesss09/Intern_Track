@@ -153,7 +153,7 @@ export default function AddRecordScreen() {
       // A school day by default: an 8-to-5 morning session and a 1-to-5
       // afternoon, with a 1-hour lunch. Every one is replaceable from the
       // pickers, and starting blank would mean a student who only worked a
-      // morning has to clear three fields they never meant to fill.
+      // morning or an afternoon has to clear fields they never meant to fill.
       am_in: '08:00',
       am_out: '12:00',
       pm_in: '13:00',
@@ -513,11 +513,11 @@ export default function AddRecordScreen() {
            *
            * The TMC form prints AM and PM as separate pairs of cells, so the
            * screen mirrors that: a student reading their own signature back
-           * later finds the same grouping here. PM is marked optional because an
-           * afternoon-only or morning-only shift is an ordinary day, not a
-           * mistake — but the fields stay visible rather than being hidden behind
-           * a toggle, since a field a student cannot see is one they will not
-           * look for.
+           * later finds the same grouping here. Both sessions are optional
+           * because an afternoon-only or morning-only shift is an ordinary day,
+           * not a mistake — but the fields stay visible rather than being hidden
+           * behind a toggle, since a field a student cannot see is one they will
+           * not look for.
            */}
           <View style={styles.sessionBlock}>
             <View style={styles.row}>
@@ -525,6 +525,7 @@ export default function AddRecordScreen() {
                 <TimePickerField
                   label="AM Time In"
                   session="AM"
+                  optional
                   value={sessions.am_in}
                   error={formState.errors.am_in?.message}
                   onChange={(value) => setValue('am_in', value, { shouldValidate: true })}
@@ -534,6 +535,7 @@ export default function AddRecordScreen() {
                 <TimePickerField
                   label="AM Time Out"
                   session="AM"
+                  optional
                   value={sessions.am_out}
                   error={formState.errors.am_out?.message}
                   onChange={(value) => setValue('am_out', value, { shouldValidate: true })}
