@@ -12,7 +12,7 @@ import {
   startOfMonthIso,
   todayIso,
 } from '@/utils/dateFormatter';
-import { fontSize, fontWeight, HIT_SIZE, radius, scaledLine, spacing } from '@/constants/theme';
+import { cappedFontSize, fontSize, fontWeight, HIT_SIZE, radius, scaledLine, spacing } from '@/constants/theme';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 
@@ -141,7 +141,7 @@ export const DateField = ({
 
           <View style={styles.grid}>
             {WEEKDAYS.map((weekday) => (
-              <Text key={weekday} style={styles.weekday} maxFontSizeMultiplier={1.5}>
+              <Text key={weekday} style={styles.weekday} allowFontScaling={false} numberOfLines={1}>
                 {weekday}
               </Text>
             ))}
@@ -166,6 +166,8 @@ export const DateField = ({
                     ]}
                   >
                     <Text
+                      allowFontScaling={false}
+                      numberOfLines={1}
                       style={[
                         styles.day,
                         isSelected && styles.daySelectedText,
@@ -265,7 +267,8 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
     weekday: {
       width: '14.2857%',
       textAlign: 'center',
-      fontSize: fontSize.xs,
+      // Native scaling off + a manual cap; see `cappedFontSize`.
+      fontSize: cappedFontSize(fontSize.xs),
       color: c.textMuted,
       paddingVertical: spacing.xs,
     },
@@ -278,7 +281,7 @@ const createStyles = (c: ReturnType<typeof useTheme>['colors']) =>
     },
     daySelected: { backgroundColor: c.primary },
     dayDisabled: { opacity: 0.35 },
-    day: { fontSize: fontSize.sm, color: c.text, fontWeight: fontWeight.medium },
+    day: { fontSize: cappedFontSize(fontSize.sm), color: c.text, fontWeight: fontWeight.medium },
     daySelectedText: { color: c.onPrimary, fontWeight: fontWeight.bold },
     dayDisabledText: { color: c.textSubtle },
     actions: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.sm },

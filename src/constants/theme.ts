@@ -374,6 +374,23 @@ export const scaledLine = (size: number, factor = 1.45): number =>
   Math.round(size * factor * PixelRatio.getFontScale());
 
 /**
+ * A font size that follows the system text setting up to `maxScale`, then stops.
+ *
+ * React Native's `maxFontSizeMultiplier` is unreliable on Android's Fabric
+ * renderer: the native text view can still *measure* at the uncapped scale even
+ * while drawing the capped size. In the seven-column calendar that made every
+ * two-digit day render as `…` on phones with a large system font, despite the
+ * cell being wide enough for the visible glyphs.
+ *
+ * Pair this with `allowFontScaling={false}` so the returned size is the only
+ * scaling applied — the native layer then cannot re-apply the system scale on
+ * top of it. Reserved for dense, fixed-geometry glyphs such as calendar day
+ * numbers; body copy should keep normal font scaling.
+ */
+export const cappedFontSize = (size: number, maxScale = 1.5): number =>
+  Math.round(size * Math.min(PixelRatio.getFontScale(), maxScale));
+
+/**
  * Elevation is theme-dependent on purpose.
  *
  * On a near-black background a drop shadow is invisible, so `dark` zeroes the

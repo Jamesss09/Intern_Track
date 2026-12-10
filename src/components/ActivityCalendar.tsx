@@ -11,7 +11,7 @@ import {
   monthLabel, monthsOfYear, shiftMonthIso, startOfMonthIso, todayIso,
 } from '@/utils/dateFormatter';
 import { formatDurationHuman } from '@/utils/timeCalculator';
-import { fontSize, fontWeight, HIT_SIZE, NUMERIC, radius, spacing } from '@/constants/theme';
+import { cappedFontSize, fontSize, fontWeight, HIT_SIZE, NUMERIC, radius, spacing } from '@/constants/theme';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -115,7 +115,12 @@ export function ActivityCalendar({
       </View>
       <View style={styles.row} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
         {WEEKDAYS.map((day) => (
-          <Text key={day} numberOfLines={1} maxFontSizeMultiplier={1.5} style={[styles.weekday, { color: c.textMuted }]}>
+          <Text
+            key={day}
+            allowFontScaling={false}
+            numberOfLines={1}
+            style={[styles.weekday, { color: c.textMuted }]}
+          >
             {day}
           </Text>
         ))}
@@ -139,8 +144,8 @@ export function ActivityCalendar({
                 }]}
               >
                 <Text
+                  allowFontScaling={false}
                   numberOfLines={1}
-                  maxFontSizeMultiplier={1.5}
                   style={[styles.day, { color: level === 3 ? c.onPrimary : c.text }]}
                 >
                   {formatDayOfMonth(date)}
@@ -280,13 +285,16 @@ const styles = StyleSheet.create({
   },
   month: { textAlign: 'center', fontSize: fontSize.md, fontWeight: fontWeight.semibold },
   row: { flexDirection: 'row', gap: spacing.xs },
-  weekday: { flex: 1, textAlign: 'center', fontSize: fontSize.xs },
+  // Sized manually and with native scaling off: `maxFontSizeMultiplier` measures
+  // at the uncapped scale on Android, which ellipsized two-digit days. See
+  // `cappedFontSize`.
+  weekday: { flex: 1, textAlign: 'center', fontSize: cappedFontSize(fontSize.xs) },
   cell: {
     flex: 1, minWidth: 0, minHeight: HIT_SIZE, alignItems: 'center', justifyContent: 'center',
     borderRadius: radius.sm, borderWidth: 1,
   },
   blank: { borderColor: 'transparent' },
-  day: { fontSize: fontSize.sm, fontWeight: fontWeight.medium },
+  day: { fontSize: cappedFontSize(fontSize.sm), fontWeight: fontWeight.medium },
   legend: { fontSize: fontSize.xs },
 
   picker: { gap: spacing.md, paddingBottom: spacing.sm },
