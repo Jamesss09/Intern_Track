@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://interntrack-apk.vercel.app/sitemap.xml
+Sitemap: https://interntrack-james.vercel.app/sitemap.xml
