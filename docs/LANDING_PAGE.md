@@ -20,10 +20,11 @@ npx serve landing
 5. Leave **Build Command**, **Output Directory**, and **Install Command** empty.
 6. Deploy. Vercel serves the static files and picks up `landing/vercel.json`.
 
-The project name `interntrack-james` gives `https://interntrack-james.vercel.app`.
-The four absolute URLs in `index.html` (`canonical`, `og:url`, `og:image`,
-`twitter:image`), plus `robots.txt` and `sitemap.xml`, already use that domain.
-If Vercel assigns a different domain, update all six.
+The Vercel project `interntrack_landing` (root directory `landing`) serves
+`https://interntrack-james.vercel.app`. The four absolute URLs in `index.html`
+(`canonical`, `og:url`, `og:image`, `twitter:image`), plus `robots.txt` and
+`sitemap.xml`, already use that domain. If Vercel assigns a different domain,
+update all six.
 
 ## Deploy with the Vercel CLI
 
@@ -33,9 +34,9 @@ npx vercel@latest login
 npx vercel@latest --prod
 ```
 
-Answer the prompts with the personal scope, project name `interntrack-james`, and
-the current directory. Run the command from `landing/` so Vercel treats it as
-the project root, not the Expo app.
+Answer the prompts with the personal scope, project name `interntrack_landing`,
+and the current directory. Run the command from `landing/` so Vercel treats it
+as the project root, not the Expo app.
 
 ## Point the buttons at the APK
 
@@ -44,10 +45,11 @@ edit `DOWNLOAD_URL` at the top of `landing/script.js` and keep the fallback
 `href` values in `index.html` in sync:
 
 ```js
-const DOWNLOAD_URL = 'https://www.mediafire.com/file/.../InternTrack.apk/file';
+const DOWNLOAD_URL = 'https://www.mediafire.com/file/.../Intern_Track.apk/file';
 ```
 
-Every `[data-download]` link picks it up. Redeploy (push, or run the CLI again).
+Every `[data-download]` link picks it up. Redeploy (push to the production
+branch, or run the CLI again).
 
 ## After deploying
 

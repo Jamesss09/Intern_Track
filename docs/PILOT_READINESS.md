@@ -194,6 +194,13 @@ device. Include a low-memory Android device if possible.
   `targetSdkVersion 36`; certificate SHA-256
   `b4f41b2d65c73e847bf140a5cf32c5a0971b90e21b2c989f4d3030e47e68b500`,
   matching build 16 and allowing an in-place update.
+- Published to testers through
+  [MediaFire](https://www.mediafire.com/file/l3ml8tyaajyaxkj/Intern_Track.apk/file);
+  the hosted file reports `105,289,949` bytes, matching the EAS artifact. The
+  landing page and portfolio both link to this file.
+- Installed over build 16 on an Android 15 emulator at font scale `2.0` with an
+  `810×1440` display; the app launched normally. Signed-in calendar and
+  half-day acceptance still need the tester's device.
 
 ### Startup hotfix — 7 December 2026
 
